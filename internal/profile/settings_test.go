@@ -144,6 +144,7 @@ func TestConfigWithSettingsUnsupportedContent(t *testing.T) {
 		{name: "list", content: "- stack.logstash_enabled: true\n"},
 		{name: "flow mapping", content: "{stack.logstash_enabled: true}\n"},
 		{name: "multiple documents", content: "stack.logstash_enabled: true\n---\nstack.apm_enabled: true\n"},
+		{name: "document end marker", content: "stack.logstash_enabled: true\n...\n"},
 	}
 
 	for _, c := range cases {

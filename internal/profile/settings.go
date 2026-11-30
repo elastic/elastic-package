@@ -60,6 +60,10 @@ func configWithSettings(content []byte, settings map[string]string) ([]byte, err
 		return nil, errors.New("multiple documents are not supported")
 	}
 	if len(docs) == 1 {
+		if docs[0].End != nil {
+			// Settings added at the end would be out of the document.
+			return nil, errors.New("documents with an end marker are not supported")
+		}
 		switch root := docs[0].Body.(type) {
 		case nil, *ast.CommentGroupNode:
 		case *ast.MappingNode:
