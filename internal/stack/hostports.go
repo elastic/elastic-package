@@ -245,36 +245,57 @@ func retryWithNewHostPorts(ctx context.Context, options Options, agentVersion st
 	return dockerComposeUp(ctx, options)
 }
 
-// setURLs sets the URLs of the services that are running, if the stack uses random host
-// ports.
-func setURLs(services []ServiceStatus, profile *profile.Profile, config Config) {
-	if !usesRandomHostPorts(config) {
+// mainPorts are the names of the ports that are in the URLs of the services.
+var mainPorts = map[string]string{
+	"elasticsearch":    hostPortElasticsearch,
+	"kibana":           hostPortKibana,
+	"package-registry": hostPortPackageRegistry,
+	"fleet-server":     hostPortFleetServer,
+	"logstash":         hostPortLogstash,
+}
+
+// setURLs sets the URLs of the services, if some port of the stack is published on a random
+// host port. They are built with the host ports where the services are published now.
+func setURLs(services []ServiceStatus, profile *profile.Profile) {
+	random := false
+	for _, service := range services {
+		for _, published := range publishedPorts {
+			port := service.hostPorts[published.port]
+			if published.service == service.Name && port != "" && port != published.port {
+				random = true
+			}
+		}
+	}
+	if !random {
 		return
 	}
 
-	urls := map[string]string{
-		"elasticsearch":    "https://" + publishedAddress(config, hostPortElasticsearch),
-		"kibana":           kibanaBrowserURL(profile, config),
-		"package-registry": "https://" + publishedAddress(config, hostPortPackageRegistry),
-		"fleet-server":     "https://" + publishedAddress(config, hostPortFleetServer),
-		// The input for Elastic Agent doesn't use HTTP.
-		"logstash": publishedAddress(config, hostPortLogstash),
-	}
 	for i, service := range services {
-		if strings.HasPrefix(service.Status, "running") {
-			services[i].URL = urls[service.Name]
+		for _, published := range publishedPorts {
+			port := service.hostPorts[published.port]
+			if published.service != service.Name || published.name != mainPorts[service.Name] || port == "" {
+				continue
+			}
+			switch service.Name {
+			case "kibana":
+				services[i].URL = kibanaBrowserURL(profile, port)
+			case "logstash":
+				// The input for Elastic Agent doesn't use HTTP.
+				services[i].URL = net.JoinHostPort(hostAddress, port)
+			default:
+				services[i].URL = "https://" + net.JoinHostPort(hostAddress, port)
+			}
 		}
 	}
 }
 
 // kibanaBrowserURL returns the address of Kibana to use in browsers, for a stack that uses
 // random host ports.
-func kibanaBrowserURL(profile *profile.Profile, config Config) string {
+func kibanaBrowserURL(profile *profile.Profile, port string) string {
 	// Browsers share cookies between the ports of a host, so each profile gets its own
 	// hostname to keep the sessions of different stacks apart. Browsers resolve any name
 	// under localhost to the loopback address.
-	host := net.JoinHostPort(profile.ProfileName+".localhost", hostPort(config, hostPortKibana))
-	return "https://" + host
+	return "https://" + net.JoinHostPort(profile.ProfileName+".localhost", port)
 }
 
 // printKibanaBrowserURL prints the address of Kibana to use in browsers, if the stack uses
@@ -283,5 +304,5 @@ func printKibanaBrowserURL(printer Printer, profile *profile.Profile, config Con
 	if printer == nil || !usesRandomHostPorts(config) {
 		return
 	}
-	printer.Printf("Kibana URL for browsers: %s\n", kibanaBrowserURL(profile, config))
+	printer.Printf("Kibana URL for browsers: %s\n", kibanaBrowserURL(profile, hostPort(config, hostPortKibana)))
 }

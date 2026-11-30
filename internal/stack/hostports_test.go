@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -243,35 +244,36 @@ func TestServiceStatusHostPorts(t *testing.T) {
 
 func TestSetURLs(t *testing.T) {
 	p := &profile.Profile{ProfileName: "test"}
-	services := func() []ServiceStatus {
+	services := func(elasticsearchPort string) []ServiceStatus {
 		return []ServiceStatus{
 			{Name: "elastic-agent", Status: "running (healthy)"},
-			{Name: "elasticsearch", Status: "running (healthy)"},
-			{Name: "fleet-server", Status: "running (starting)"},
-			{Name: "kibana", Status: "running (unhealthy)"},
-			{Name: "logstash", Status: "running (healthy)"},
+			{Name: "elasticsearch", Status: "running (healthy)", hostPorts: map[string]string{"9200": elasticsearchPort}},
+			{Name: "fleet-server", Status: "running (starting)", hostPorts: map[string]string{"8220": "41005", "8200": "41006"}},
+			{Name: "kibana", Status: "running (unhealthy)", hostPorts: map[string]string{"5601": "5601"}},
+			{Name: "logstash", Status: "running (healthy)", hostPorts: map[string]string{"5044": "41007", "9600": "41008"}},
 			{Name: "package-registry", Status: "exited (1)"},
 		}
 	}
 
 	t.Run("fixed host ports", func(t *testing.T) {
-		found := services()
-		setURLs(found, p, defaultConfig())
-		assert.Equal(t, services(), found)
+		found := []ServiceStatus{
+			{Name: "elasticsearch", Status: "running (healthy)", hostPorts: map[string]string{"9200": "9200"}},
+			{Name: "kibana", Status: "running (healthy)", hostPorts: map[string]string{"5601": "5601"}},
+		}
+		expected := slices.Clone(found)
+		setURLs(found, p)
+		assert.Equal(t, expected, found)
 	})
 
 	t.Run("random host ports", func(t *testing.T) {
-		found := services()
-		setURLs(found, p, randomHostPortsConfig())
+		found := services("41001")
+		setURLs(found, p)
 
-		expected := []ServiceStatus{
-			{Name: "elastic-agent", Status: "running (healthy)"},
-			{Name: "elasticsearch", Status: "running (healthy)", URL: "https://127.0.0.1:41001"},
-			{Name: "fleet-server", Status: "running (starting)", URL: "https://127.0.0.1:41005"},
-			{Name: "kibana", Status: "running (unhealthy)", URL: "https://test.localhost:41002"},
-			{Name: "logstash", Status: "running (healthy)", URL: "127.0.0.1:41007"},
-			{Name: "package-registry", Status: "exited (1)"},
-		}
+		expected := services("41001")
+		expected[1].URL = "https://127.0.0.1:41001"
+		expected[2].URL = "https://127.0.0.1:41005"
+		expected[3].URL = "https://test.localhost:5601"
+		expected[4].URL = "127.0.0.1:41007"
 		assert.Equal(t, expected, found)
 	})
 }

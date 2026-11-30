@@ -89,11 +89,7 @@ func (*composeProvider) Status(ctx context.Context, options Options) ([]ServiceS
 		return nil, err
 	}
 
-	config, err := LoadConfig(options.Profile)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load stack config: %w", err)
-	}
-	setURLs(services, options.Profile, config)
+	setURLs(services, options.Profile)
 
 	return services, nil
 }
