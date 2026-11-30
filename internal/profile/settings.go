@@ -80,9 +80,15 @@ func configWithSettings(content []byte, settings map[string]string) ([]byte, err
 		if !found {
 			continue
 		}
-		setting.Value, err = settingValueNode(value)
+		node, err := settingValueNode(value)
 		if err != nil {
 			return nil, fmt.Errorf("failed to encode value of setting %q: %w", key, err)
+		}
+		if anchor, ok := setting.Value.(*ast.AnchorNode); ok {
+			// Keep the anchor, other settings can have aliases to it.
+			anchor.Value = node
+		} else {
+			setting.Value = node
 		}
 		delete(missing, key)
 	}

@@ -116,6 +116,26 @@ func TestConfigWithSettingsListsAndMappings(t *testing.T) {
 	}
 }
 
+func TestConfigWithSettingsAnchor(t *testing.T) {
+	existing := []byte("stack.elastic_subscription: &subscription basic\nother.subscription: *subscription\n")
+
+	content, err := configWithSettings(existing, map[string]string{"stack.elastic_subscription": "trial"})
+	require.NoError(t, err)
+	assert.Equal(t, "stack.elastic_subscription: &subscription trial\nother.subscription: *subscription\n", string(content))
+
+	path := filepath.Join(t.TempDir(), PackageProfileConfigFile)
+	err = os.WriteFile(path, content, 0o644)
+	require.NoError(t, err)
+	config, err := loadProfileConfig(path)
+	require.NoError(t, err)
+	for _, name := range []string{"stack.elastic_subscription", "other.subscription"} {
+		value, found := config.get(name)
+		if assert.True(t, found, name) {
+			assert.Equal(t, "trial", value, name)
+		}
+	}
+}
+
 func TestConfigWithSettingsUnsupportedContent(t *testing.T) {
 	cases := []struct {
 		name    string
