@@ -7,6 +7,7 @@ package kibana
 import (
 	"testing"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -271,6 +272,33 @@ func TestSetKibanaVariables(t *testing.T) {
 				_, ok := c.wantVars[name]
 				assert.True(t, ok, "unexpected var %q in result", name)
 			}
+		})
+	}
+}
+
+func TestSupportsAcknowledgeBreakingChanges(t *testing.T) {
+	cases := []struct {
+		version  string
+		expected bool
+	}{
+		{version: "8.19.26", expected: false},
+		{version: "9.4.10", expected: false},
+		{version: "9.5.6", expected: false},
+		{version: "9.5.6-SNAPSHOT", expected: false},
+		{version: "9.5.7-SNAPSHOT", expected: true},
+		{version: "9.5.7", expected: true},
+		{version: "9.6.0-SNAPSHOT", expected: true},
+		{version: "9.7.0-SNAPSHOT", expected: true},
+		// Managed Kibana doesn't report a version, it is assumed to be a modern stack.
+		{version: "", expected: true},
+	}
+	for _, c := range cases {
+		t.Run(c.version, func(t *testing.T) {
+			client := &Client{}
+			if c.version != "" {
+				client.semver = semver.MustParse(c.version)
+			}
+			assert.Equal(t, c.expected, client.supportsAcknowledgeBreakingChanges())
 		})
 	}
 }
