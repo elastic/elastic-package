@@ -88,11 +88,21 @@ func configWithSettings(content []byte, settings map[string]string) ([]byte, err
 		if err != nil {
 			return nil, fmt.Errorf("failed to encode value of setting %q: %w", key, err)
 		}
+		// Comments in the line of a replaced setting are removed with its value. One after
+		// the key or the anchor of a value with several lines would hide the new value.
+		commented := []ast.Node{setting.Key}
 		if anchor, ok := setting.Value.(*ast.AnchorNode); ok {
 			// Keep the anchor, other settings can have aliases to it.
+			commented = append(commented, anchor.Name)
 			anchor.Value = node
 		} else {
 			setting.Value = node
+		}
+		for _, commentedNode := range commented {
+			err := commentedNode.SetComment(nil)
+			if err != nil {
+				return nil, fmt.Errorf("failed to remove comment of setting %q: %w", key, err)
+			}
 		}
 		delete(missing, key)
 	}

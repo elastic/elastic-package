@@ -136,6 +136,57 @@ func TestConfigWithSettingsAnchor(t *testing.T) {
 	}
 }
 
+func TestConfigWithSettingsComments(t *testing.T) {
+	existing := `# Ports of the agent.
+stack.agent.ports: # For syslog.
+  # UDP only.
+  - 127.0.0.1:1514:1514/udp # Default port.
+stack.elastic_subscription: &subscription # Shared.
+  basic
+other.subscription: *subscription # Same as the stack.
+stack.logstash_enabled: false # Not needed.
+stack.apm_enabled: true # For traces.
+`
+	settings := map[string]string{
+		"stack.agent.ports":          "[127.0.0.1:1515:1515/udp]",
+		"stack.elastic_subscription": "trial",
+		"stack.logstash_enabled":     "true",
+	}
+	// Comments of the replaced settings are removed, except the ones above them.
+	expected := `# Ports of the agent.
+stack.agent.ports: [127.0.0.1:1515:1515/udp]
+stack.elastic_subscription: &subscription trial
+other.subscription: *subscription # Same as the stack.
+stack.logstash_enabled: "true"
+stack.apm_enabled: true # For traces.
+`
+
+	content, err := configWithSettings([]byte(existing), settings)
+	require.NoError(t, err)
+	assert.Equal(t, expected, string(content))
+
+	path := filepath.Join(t.TempDir(), PackageProfileConfigFile)
+	err = os.WriteFile(path, content, 0o644)
+	require.NoError(t, err)
+	config, err := loadProfileConfig(path)
+	require.NoError(t, err)
+
+	var ports []string
+	require.NoError(t, config.Decode("stack.agent.ports", &ports))
+	assert.Equal(t, []string{"127.0.0.1:1515:1515/udp"}, ports)
+	for name, expected := range map[string]string{
+		"stack.elastic_subscription": "trial",
+		"other.subscription":         "trial",
+		"stack.logstash_enabled":     "true",
+		"stack.apm_enabled":          "true",
+	} {
+		value, found := config.get(name)
+		if assert.True(t, found, name) {
+			assert.Equal(t, expected, value, name)
+		}
+	}
+}
+
 func TestConfigWithSettingsUnsupportedContent(t *testing.T) {
 	cases := []struct {
 		name    string
