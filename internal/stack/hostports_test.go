@@ -5,7 +5,9 @@
 package stack
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/elastic/elastic-package/internal/docker"
 	"github.com/elastic/elastic-package/internal/install"
 	"github.com/elastic/elastic-package/internal/profile"
 )
@@ -140,8 +143,16 @@ func TestShellInitWithHostPorts(t *testing.T) {
 }
 
 func TestChooseHostPorts(t *testing.T) {
+	all := func(string) bool { return true }
+	onlyElasticsearch := func(service string) bool { return service == "elasticsearch" }
+	defaultPorts := make(map[string]string)
+	for _, published := range publishedPorts {
+		defaultPorts[hostPortKey(published.name)] = published.port
+	}
+	randomPorts := randomHostPortsConfig().Parameters
+
 	t.Run("new ports", func(t *testing.T) {
-		ports, err := chooseHostPorts(nil, nil)
+		ports, err := chooseHostPorts(true, nil, nil, all)
 		require.NoError(t, err)
 
 		chosen := make(map[string]bool)
@@ -154,10 +165,10 @@ func TestChooseHostPorts(t *testing.T) {
 	})
 
 	t.Run("previous ports are kept if they are free", func(t *testing.T) {
-		previous, err := chooseHostPorts(nil, nil)
+		previous, err := chooseHostPorts(true, nil, nil, all)
 		require.NoError(t, err)
 
-		ports, err := chooseHostPorts(previous, nil)
+		ports, err := chooseHostPorts(true, previous, nil, all)
 		require.NoError(t, err)
 		assert.Equal(t, previous, ports)
 	})
@@ -165,28 +176,69 @@ func TestChooseHostPorts(t *testing.T) {
 	t.Run("previous ports are replaced if they are not free", func(t *testing.T) {
 		previous := listenTestHostPorts(t)
 
-		ports, err := chooseHostPorts(previous, nil)
+		ports, err := chooseHostPorts(true, previous, nil, all)
 		require.NoError(t, err)
 		for key, hostPort := range previous {
+			assert.NotEmpty(t, ports[key], key)
 			assert.NotEqual(t, hostPort, ports[key], key)
 		}
 	})
 
-	t.Run("previous ports are kept if their services are running", func(t *testing.T) {
-		previous := listenTestHostPorts(t)
+	t.Run("ports of running services are kept", func(t *testing.T) {
+		// The ports of running services are in use.
+		current := listenTestHostPorts(t)
 
-		ports, err := chooseHostPorts(previous, map[string]bool{"elasticsearch": true, "kibana": true})
+		ports, err := chooseHostPorts(true, nil, current, all)
 		require.NoError(t, err)
-		for _, published := range publishedPorts {
-			key := hostPortKey(published.name)
-			switch published.service {
-			case "elasticsearch", "kibana":
-				assert.Equal(t, previous[key], ports[key], key)
-			default:
-				assert.NotEqual(t, previous[key], ports[key], key)
-			}
-		}
+		assert.Equal(t, current, ports)
 	})
+
+	t.Run("no ports with fixed host ports", func(t *testing.T) {
+		ports, err := chooseHostPorts(false, randomPorts, nil, all)
+		require.NoError(t, err)
+		assert.Empty(t, ports)
+	})
+
+	t.Run("from fixed to random", func(t *testing.T) {
+		ports, err := chooseHostPorts(true, nil, defaultPorts, all)
+		require.NoError(t, err)
+		assert.Len(t, ports, len(publishedPorts))
+	})
+
+	t.Run("from fixed to random for a service", func(t *testing.T) {
+		ports, err := chooseHostPorts(true, nil, defaultPorts, onlyElasticsearch)
+		require.NoError(t, err)
+		assert.Len(t, ports, 1)
+		assert.NotEmpty(t, ports[hostPortKey(hostPortElasticsearch)])
+	})
+
+	t.Run("from random to fixed", func(t *testing.T) {
+		ports, err := chooseHostPorts(false, randomPorts, randomPorts, all)
+		require.NoError(t, err)
+		assert.Empty(t, ports)
+	})
+
+	t.Run("from random to fixed for a service", func(t *testing.T) {
+		ports, err := chooseHostPorts(false, randomPorts, randomPorts, onlyElasticsearch)
+		require.NoError(t, err)
+
+		expected := maps.Clone(randomPorts)
+		delete(expected, hostPortKey(hostPortElasticsearch))
+		assert.Equal(t, expected, ports)
+	})
+}
+
+func TestServiceStatusHostPorts(t *testing.T) {
+	// Part of the output of docker inspect for a running container.
+	inspected := `{"NetworkSettings": {"Ports": {
+		"9200/tcp": [{"HostIp": "127.0.0.1", "HostPort": "41001"}],
+		"9300/tcp": null
+	}}}`
+	var description docker.ContainerDescription
+	require.NoError(t, json.Unmarshal([]byte(inspected), &description))
+
+	service := newServiceStatus(&description)
+	assert.Equal(t, map[string]string{"9200": "41001"}, service.hostPorts)
 }
 
 func TestSetURLs(t *testing.T) {
@@ -244,7 +296,6 @@ func TestPrintKibanaBrowserURL(t *testing.T) {
 func randomHostPortsConfig() Config {
 	return Config{
 		Parameters: map[string]string{
-			paramHostPorts:                              hostPortsRandom,
 			hostPortKey(hostPortElasticsearch):          "41001",
 			hostPortKey(hostPortKibana):                 "41002",
 			hostPortKey(hostPortPackageRegistry):        "41003",

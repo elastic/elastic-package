@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/elastic/go-resource"
@@ -22,9 +23,6 @@ import (
 const (
 	hostPortsFixed  = "fixed"
 	hostPortsRandom = "random"
-
-	// paramHostPorts is the config parameter set when the stack uses random host ports.
-	paramHostPorts = "host_ports"
 
 	// hostAddress is the address of the host where the ports of the stack are published.
 	hostAddress = "127.0.0.1"
@@ -59,15 +57,34 @@ func hostPortKey(name string) string {
 	return "host_port_" + name
 }
 
-// publishedAddress returns the address of the host where a port of a stack that uses random
-// host ports is published.
-func publishedAddress(config Config, name string) string {
-	return net.JoinHostPort(hostAddress, config.Parameters[hostPortKey(name)])
+// hostPort returns the port of the host where a port of the stack is published. It is the
+// default port, unless the config has another one.
+func hostPort(config Config, name string) string {
+	if port := config.Parameters[hostPortKey(name)]; port != "" {
+		return port
+	}
+	for _, published := range publishedPorts {
+		if published.name == name {
+			return published.port
+		}
+	}
+	return ""
 }
 
-// usesRandomHostPorts reports whether the stack with this config uses random host ports.
+// publishedAddress returns the address of the host where a port of the stack is published.
+func publishedAddress(config Config, name string) string {
+	return net.JoinHostPort(hostAddress, hostPort(config, name))
+}
+
+// usesRandomHostPorts reports whether some port of the stack with this config is published
+// on a random host port.
 func usesRandomHostPorts(config Config) bool {
-	return config.Parameters[paramHostPorts] == hostPortsRandom
+	for _, published := range publishedPorts {
+		if config.Parameters[hostPortKey(published.name)] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // checkHostPortsChosen returns an error if the profile is set to use random host ports and
@@ -89,61 +106,92 @@ func checkHostPortsChosen(profile *profile.Profile) error {
 // setHostPorts applies the host ports setting of the profile to the config of a stack that
 // is about to start.
 func setHostPorts(options Options, config Config) (Config, error) {
-	switch hostPorts := options.Profile.Config(configHostPorts, hostPortsFixed); hostPorts {
-	case hostPortsFixed:
-		return config, nil
-	case hostPortsRandom:
-	default:
-		return Config{}, fmt.Errorf("unsupported value %q for %s, supported values: %s, %s", hostPorts, configHostPorts, hostPortsFixed, hostPortsRandom)
+	setting := options.Profile.Config(configHostPorts, hostPortsFixed)
+	if setting != hostPortsFixed && setting != hostPortsRandom {
+		return Config{}, fmt.Errorf("unsupported value %q for %s, supported values: %s, %s", setting, configHostPorts, hostPortsFixed, hostPortsRandom)
 	}
+	random := setting == hostPortsRandom
 
 	previous, err := LoadConfig(options.Profile)
 	if err != nil {
 		return Config{}, fmt.Errorf("failed to load previous stack config: %w", err)
 	}
+	if !random && !usesRandomHostPorts(previous) {
+		return config, nil
+	}
+
 	services, err := dockerComposeStatus(options)
 	if err != nil {
 		return Config{}, fmt.Errorf("failed to check status of stack services: %w", err)
 	}
-	running := make(map[string]bool)
+	current := make(map[string]string)
 	for _, service := range services {
-		running[service.Name] = strings.HasPrefix(service.Status, "running")
+		for _, published := range publishedPorts {
+			if published.service == service.Name {
+				current[hostPortKey(published.name)] = service.hostPorts[published.port]
+			}
+		}
+	}
+	// Only the services that are started can change their ports.
+	started := withDependentServices(options.Services)
+	isStarted := func(service string) bool {
+		return len(started) == 0 || slices.Contains(started, service)
 	}
 
-	config.Parameters, err = chooseHostPorts(previous.Parameters, running)
+	config.Parameters, err = chooseHostPorts(random, previous.Parameters, current, isStarted)
 	if err != nil {
 		return Config{}, err
 	}
-	config.Parameters[paramHostPorts] = hostPortsRandom
 	config.ElasticsearchHost = "https://" + publishedAddress(config, hostPortElasticsearch)
 	config.KibanaHost = "https://" + publishedAddress(config, hostPortKibana)
+
+	var kept []string
+	for _, published := range publishedPorts {
+		isRandom := hostPort(config, published.name) != published.port
+		if isRandom != random && !slices.Contains(kept, published.service) {
+			kept = append(kept, published.service)
+		}
+	}
+	if len(kept) > 0 {
+		logger.Warnf("Services that are not started again keep their host ports (%s), run 'elastic-package stack up' without --services to apply the %s setting to them", strings.Join(kept, ", "), configHostPorts)
+	}
 	return config, nil
 }
 
-// chooseHostPorts returns the config parameters with the host ports to use for a stack,
-// given the parameters of its previous config and the services that are running.
-func chooseHostPorts(previous map[string]string, running map[string]bool) (map[string]string, error) {
+// chooseHostPorts returns the config parameters with the host ports to use for a stack.
+// Only the ports that are not the default ones are included.
+//
+// A port of a running service is kept, unless the service is started again and the port
+// doesn't follow the setting, random or fixed. Any other port follows the setting. A random
+// port is the previous one if it is still free, so the address doesn't change when the
+// stack is started again.
+//
+// Ports are given by their keys: the previous ones are the parameters of the previous
+// config, and the current ones are the ports where running services are published.
+func chooseHostPorts(random bool, previous, current map[string]string, isStarted func(service string) bool) (map[string]string, error) {
 	ports := make(map[string]string)
 	for _, published := range publishedPorts {
 		key := hostPortKey(published.name)
-		if hostPort := previous[key]; hostPort != "" && running[published.service] {
-			// The service is already using this port.
-			ports[key] = hostPort
-			continue
-		}
+		port := current[key]
+		follows := (port != published.port) == random
+		if port == "" || (isStarted(published.service) && !follows) {
+			port = published.port
+			if random {
+				listener, err := listenHostPort(previous[key])
+				if err != nil {
+					return nil, fmt.Errorf("failed to find a free port on the host for %s: %w", published.service, err)
+				}
+				// Keep the port in use until all of them are chosen, so they are different.
+				defer listener.Close()
 
-		// Prefer the previous port, so the address doesn't change when the stack is
-		// started again.
-		listener, err := listenHostPort(previous[key])
-		if err != nil {
-			return nil, fmt.Errorf("failed to find a free port on the host for %s: %w", published.service, err)
+				_, port, err = net.SplitHostPort(listener.Addr().String())
+				if err != nil {
+					return nil, fmt.Errorf("failed to read the port chosen for %s: %w", published.service, err)
+				}
+			}
 		}
-		// Keep the port in use until all of them are chosen, so they are different.
-		defer listener.Close()
-
-		_, ports[key], err = net.SplitHostPort(listener.Addr().String())
-		if err != nil {
-			return nil, fmt.Errorf("failed to read the port chosen for %s: %w", published.service, err)
+		if port != published.port {
+			ports[key] = port
 		}
 	}
 	return ports, nil
@@ -166,11 +214,7 @@ func listenHostPort(preferred string) (net.Listener, error) {
 func hostPortFacts(config Config) resource.StaticFacter {
 	facts := make(resource.StaticFacter)
 	for _, published := range publishedPorts {
-		hostPort := published.port
-		if usesRandomHostPorts(config) {
-			hostPort = config.Parameters[hostPortKey(published.name)]
-		}
-		facts[hostPortKey(published.name)] = hostPort
+		facts[hostPortKey(published.name)] = hostPort(config, published.name)
 	}
 	return facts
 }
@@ -229,7 +273,7 @@ func kibanaBrowserURL(profile *profile.Profile, config Config) string {
 	// Browsers share cookies between the ports of a host, so each profile gets its own
 	// hostname to keep the sessions of different stacks apart. Browsers resolve any name
 	// under localhost to the loopback address.
-	host := net.JoinHostPort(profile.ProfileName+".localhost", config.Parameters[hostPortKey(hostPortKibana)])
+	host := net.JoinHostPort(profile.ProfileName+".localhost", hostPort(config, hostPortKibana))
 	return "https://" + host
 }
 

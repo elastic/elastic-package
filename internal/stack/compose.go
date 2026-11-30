@@ -20,6 +20,9 @@ type ServiceStatus struct {
 	Version string
 	Labels  *docker.ConfigLabels // Container labels.
 	URL     string               // URL on the host, set if the stack uses random host ports.
+
+	// hostPorts are the ports of the host where the ports of a running service are published.
+	hostPorts map[string]string
 }
 
 const readyServicesSuffix = "is_ready"
@@ -234,6 +237,16 @@ func newServiceStatus(description *docker.ContainerDescription) *ServiceStatus {
 		Status:  description.State.Status,
 		Version: getVersionFromDockerImage(description.Config.Image),
 		Labels:  &description.Config.Labels,
+	}
+	for port, bindings := range description.NetworkSettings.Ports {
+		if len(bindings) == 0 {
+			continue
+		}
+		if service.hostPorts == nil {
+			service.hostPorts = make(map[string]string)
+		}
+		containerPort, _, _ := strings.Cut(port, "/")
+		service.hostPorts[containerPort] = bindings[0].HostPort
 	}
 	if description.State.Status == "running" {
 		healthStatus := "unknown health"
