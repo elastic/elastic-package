@@ -52,9 +52,6 @@ func NewStaticTester(options StaticTesterOptions) *tester {
 		schemaURLs:       options.SchemaURLs,
 		build:            options.build,
 	}
-	if runner.build == nil {
-		runner.build = &packageBuild{}
-	}
 	return &runner
 }
 
@@ -304,7 +301,7 @@ func (r tester) isDataStreamUsingOTelCollectorInput(manifest *packages.PackageMa
 		return true, nil
 	}
 
-	if isComposableIntegration(manifest) {
+	if manifest.IsComposableIntegration() {
 		// For composable integration packages, "package:" references are only
 		// materialised into concrete input types in the built package.
 		builtPackageRoot, err := r.build.builtPackageRoot()

@@ -885,6 +885,13 @@ func (pt *PolicyTemplate) FindInput(effectiveName string) *Input {
 	return nil
 }
 
+// IsComposableIntegration reports whether the package is an integration that requires
+// input packages. The input types of its policy templates and data streams are only
+// resolved from the required input packages when the package is built.
+func (m *PackageManifest) IsComposableIntegration() bool {
+	return m.Type == "integration" && m.Requires != nil && len(m.Requires.Input) > 0
+}
+
 func isPackageManifest(path string) (bool, error) {
 	m, err := ReadPackageManifest(path)
 	if err != nil {

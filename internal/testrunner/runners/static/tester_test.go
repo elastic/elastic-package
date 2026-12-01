@@ -82,8 +82,7 @@ func TestIsDataStreamUsingOTelCollectorInput(t *testing.T) {
 		title           string
 		packageRoot     string
 		dataStream      string
-		sourceOverrides map[string]string
-		noResolver      bool
+		sourceOverrides map[string]string // a resolver is only set when defined
 		expected        bool
 		expectedErr     string
 	}{
@@ -96,7 +95,6 @@ func TestIsDataStreamUsingOTelCollectorInput(t *testing.T) {
 			title:       "integration package not using otelcol",
 			packageRoot: filepath.Join(testPackages, "parallel", "apache"),
 			dataStream:  "access",
-			noResolver:  true,
 			expected:    false,
 		},
 		{
@@ -122,7 +120,6 @@ func TestIsDataStreamUsingOTelCollectorInput(t *testing.T) {
 			title:       "composable package without required inputs resolver",
 			packageRoot: filepath.Join(testPackages, "parallel", "nginx_composable"),
 			dataStream:  "access",
-			noResolver:  true,
 			expectedErr: "required inputs resolver is needed",
 		},
 	}
@@ -134,9 +131,10 @@ func TestIsDataStreamUsingOTelCollectorInput(t *testing.T) {
 					PackageRoot:    c.packageRoot,
 					BuildDir:       t.TempDir(), // avoid writing to the build directory of the repository
 					RepositoryRoot: repositoryRoot,
+					SkipValidation: true,
 				},
 			}
-			if !c.noResolver {
+			if c.sourceOverrides != nil {
 				build.options.RequiredInputsResolver = requiredinputs.NewRequiredInputsResolver(
 					nil,
 					requiredinputs.WithSourceOverrides(c.sourceOverrides),

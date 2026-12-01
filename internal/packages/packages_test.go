@@ -400,3 +400,35 @@ func TestReadPackageName(t *testing.T) {
 		assert.Empty(t, name)
 	})
 }
+
+func TestPackageManifest_IsComposableIntegration(t *testing.T) {
+	cases := []struct {
+		title       string
+		packageRoot string
+		expected    bool
+	}{
+		{
+			title:       "integration requiring input packages",
+			packageRoot: "../../test/packages/parallel/nginx_composable",
+			expected:    true,
+		},
+		{
+			title:       "integration without required input packages",
+			packageRoot: "../../test/packages/parallel/apache",
+			expected:    false,
+		},
+		{
+			title:       "input package",
+			packageRoot: "../../test/packages/composable/01_ci_input_pkg",
+			expected:    false,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.title, func(t *testing.T) {
+			manifest, err := ReadPackageManifestFromPackageRoot(c.packageRoot)
+			require.NoError(t, err)
+			assert.Equal(t, c.expected, manifest.IsComposableIntegration())
+		})
+	}
+}

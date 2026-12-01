@@ -70,6 +70,7 @@ func NewStaticTestRunner(options StaticTestRunnerOptions) *runner {
 				RepositoryRoot:         options.RepositoryRoot,
 				SchemaURLs:             options.SchemaURLs,
 				RequiredInputsResolver: options.RequiredInputsResolver,
+				SkipValidation:         true,
 			},
 		},
 	}

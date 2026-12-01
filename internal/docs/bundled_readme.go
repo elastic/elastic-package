@@ -96,7 +96,7 @@ func hasRequiredInputs(packageRoot string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("reading package manifest: %w", err)
 	}
-	return m.Type == "integration" && m.Requires != nil && len(m.Requires.Input) > 0, nil
+	return m.IsComposableIntegration(), nil
 }
 
 // ReadmeSnapshot holds the committed readme files of a composable package, to be compared
