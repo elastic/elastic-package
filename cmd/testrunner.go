@@ -269,6 +269,11 @@ func testRunnerStaticCommandAction(cmd *cobra.Command, args []string) error {
 	cmd.Printf("Run static tests for the package\n")
 	testType := testrunner.TestType("static")
 
+	profile, err := cobraext.GetProfileFlag(cmd)
+	if err != nil {
+		return err
+	}
+
 	failOnMissing, err := cmd.Flags().GetBool(cobraext.FailOnMissingFlagName)
 	if err != nil {
 		return cobraext.FlagParsingError(err, cobraext.FailOnMissingFlagName)
@@ -326,15 +331,39 @@ func testRunnerStaticCommandAction(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("can't load configuration: %w", err)
 	}
 
+	repositoryRoot, err := files.FindRepositoryRoot()
+	if err != nil {
+		return fmt.Errorf("locating repository root failed: %w", err)
+	}
+	defer repositoryRoot.Close()
+
+	// Composable integration packages are built by the static tests to resolve their
+	// required input packages, which are downloaded from the package registry.
+	baseURL := stack.PackageRegistryBaseURL(profile, appConfig)
+	eprClient, err := registry.NewClient(baseURL, stack.RegistryClientOptions(baseURL, profile)...)
+	if err != nil {
+		return fmt.Errorf("failed to create package registry client: %w", err)
+	}
+	staticOverrides, err := globalTestConfig.Static.RequiresSourceOverrides(packageRoot)
+	if err != nil {
+		return fmt.Errorf("failed to resolve requires source overrides: %w", err)
+	}
+	requiredInputsResolver := requiredinputs.NewRequiredInputsResolver(
+		eprClient,
+		requiredinputs.WithSourceOverrides(staticOverrides),
+	)
+
 	logger.Info(version.Version())
 	runner := static.NewStaticTestRunner(static.StaticTestRunnerOptions{
-		PackageRoot:        packageRoot,
-		DataStreams:        dataStreams,
-		FailOnMissingTests: failOnMissing,
-		GlobalTestConfig:   globalTestConfig.Static,
-		WithCoverage:       testCoverage,
-		CoverageType:       testCoverageFormat,
-		SchemaURLs:         appConfig.SchemaURLs(),
+		PackageRoot:            packageRoot,
+		DataStreams:            dataStreams,
+		FailOnMissingTests:     failOnMissing,
+		GlobalTestConfig:       globalTestConfig.Static,
+		WithCoverage:           testCoverage,
+		CoverageType:           testCoverageFormat,
+		SchemaURLs:             appConfig.SchemaURLs(),
+		RepositoryRoot:         repositoryRoot,
+		RequiredInputsResolver: requiredInputsResolver,
 	})
 
 	results, err := testrunner.RunSuite(ctx, runner)
