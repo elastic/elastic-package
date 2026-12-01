@@ -141,7 +141,7 @@ func TestIsDataStreamUsingOTelCollectorInput(t *testing.T) {
 				)
 			}
 
-			r := NewStaticTester(StaticTesterOptions{
+			r := newStaticTester(staticTesterOptions{
 				PackageRoot: c.packageRoot,
 				TestFolder: testrunner.TestFolder{
 					DataStream: c.dataStream,

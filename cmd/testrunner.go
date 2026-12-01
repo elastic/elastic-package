@@ -318,16 +318,17 @@ func testRunnerStaticCommandAction(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("can't load configuration: %w", err)
 	}
 
-	repositoryRoot, err := files.FindRepositoryRoot()
-	if err != nil {
-		return fmt.Errorf("locating repository root failed: %w", err)
-	}
-	defer repositoryRoot.Close()
-
 	// Composable integration packages are built by the static tests to resolve their
 	// required input packages, which are downloaded from the package registry.
+	var repositoryRoot *os.Root
 	var requiredInputsResolver requiredinputs.Resolver
 	if manifest.IsComposableIntegration() {
+		repositoryRoot, err = files.FindRepositoryRoot()
+		if err != nil {
+			return fmt.Errorf("locating repository root failed: %w", err)
+		}
+		defer repositoryRoot.Close()
+
 		profile, err := cobraext.GetProfileFlag(cmd)
 		if err != nil {
 			return err

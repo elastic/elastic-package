@@ -122,7 +122,7 @@ func (r *runner) GetTests(ctx context.Context) ([]testrunner.Tester, error) {
 
 	var testers []testrunner.Tester
 	for _, t := range tests {
-		testers = append(testers, NewStaticTester(StaticTesterOptions{
+		testers = append(testers, newStaticTester(staticTesterOptions{
 			PackageRoot:      r.packageRoot,
 			TestFolder:       t,
 			GlobalTestConfig: r.globalTestConfig,

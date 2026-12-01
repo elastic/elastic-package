@@ -30,7 +30,7 @@ type tester struct {
 	build            *packageBuild
 }
 
-type StaticTesterOptions struct {
+type staticTesterOptions struct {
 	TestFolder       testrunner.TestFolder
 	PackageRoot      string
 	GlobalTestConfig testrunner.GlobalRunnerTestConfig
@@ -42,7 +42,7 @@ type StaticTesterOptions struct {
 	build *packageBuild
 }
 
-func NewStaticTester(options StaticTesterOptions) *tester {
+func newStaticTester(options staticTesterOptions) *tester {
 	runner := tester{
 		testFolder:       options.TestFolder,
 		packageRoot:      options.PackageRoot,
@@ -300,6 +300,11 @@ func (r tester) isDataStreamUsingOTelCollectorInput(manifest *packages.PackageMa
 	if dsManifest.UseOtelSuffix {
 		return true, nil
 	}
+	// The build doesn't add or remove streams, so data streams without streams
+	// don't need to be built.
+	if len(dsManifest.Streams) == 0 {
+		return false, nil
+	}
 
 	if manifest.IsComposableIntegration() {
 		// For composable integration packages, "package:" references are only
@@ -318,9 +323,6 @@ func (r tester) isDataStreamUsingOTelCollectorInput(manifest *packages.PackageMa
 		}
 	}
 
-	if len(dsManifest.Streams) == 0 {
-		return false, nil
-	}
 	inputName := dsManifest.Streams[0].Input
 	for _, pt := range manifest.PolicyTemplates {
 		if input := pt.FindInput(inputName); input != nil {
