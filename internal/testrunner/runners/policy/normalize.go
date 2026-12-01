@@ -36,9 +36,43 @@ func preNormalizePolicy(root map[string]any) {
 	preNormalizeBareExtensionKeys(root)
 	preNormalizeBareServicePipelineKeys(root)
 	preNormalizePipelineForwardRefs(root)
+	preNormalizeConditions(root)
 	// Walk string elements in arrays to strip conditional "where ... == nil" OTTL
 	// suffixes from set() statements.
 	preNormalizeNode(root)
+}
+
+// preNormalizeConditions turns boolean input and stream conditions into strings. Since
+// kibana#290497 (9.5.5, 9.6.0) Fleet renders a boolean condition as its string form, while
+// older stacks keep the YAML boolean, so the same test gives "true" on one stack and true on
+// another.
+func preNormalizeConditions(root map[string]any) {
+	inputs, ok := root["inputs"].([]any)
+	if !ok {
+		return
+	}
+	for _, in := range inputs {
+		input, ok := toMap(in)
+		if !ok {
+			continue
+		}
+		boolConditionToString(input)
+		streams, ok := input["streams"].([]any)
+		if !ok {
+			continue
+		}
+		for _, s := range streams {
+			if stream, ok := toMap(s); ok {
+				boolConditionToString(stream)
+			}
+		}
+	}
+}
+
+func boolConditionToString(m map[string]any) {
+	if b, ok := m["condition"].(bool); ok {
+		m["condition"] = strconv.FormatBool(b)
+	}
 }
 
 // preNormalizeBareConnectorKey renames the bare "forward" connector key to "forward/_bare"
