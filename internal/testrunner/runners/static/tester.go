@@ -12,7 +12,6 @@ import (
 	"slices"
 
 	"github.com/elastic/elastic-package/internal/benchrunner/runners/stream"
-	"github.com/elastic/elastic-package/internal/builder"
 	"github.com/elastic/elastic-package/internal/fields"
 	"github.com/elastic/elastic-package/internal/files"
 	"github.com/elastic/elastic-package/internal/logger"
@@ -28,18 +27,22 @@ type tester struct {
 	withCoverage     bool
 	coverageType     string
 	schemaURLs       fields.SchemaURLs
+	build            *packageBuild
 }
 
-type StaticTesterOptions struct {
+type staticTesterOptions struct {
 	TestFolder       testrunner.TestFolder
 	PackageRoot      string
 	GlobalTestConfig testrunner.GlobalRunnerTestConfig
 	WithCoverage     bool
 	CoverageType     string
 	SchemaURLs       fields.SchemaURLs
+
+	// build is shared by the testers of a runner to build the package at most once.
+	build *packageBuild
 }
 
-func NewStaticTester(options StaticTesterOptions) *tester {
+func newStaticTester(options staticTesterOptions) *tester {
 	runner := tester{
 		testFolder:       options.TestFolder,
 		packageRoot:      options.PackageRoot,
@@ -47,6 +50,7 @@ func NewStaticTester(options StaticTesterOptions) *tester {
 		withCoverage:     options.WithCoverage,
 		coverageType:     options.CoverageType,
 		schemaURLs:       options.SchemaURLs,
+		build:            options.build,
 	}
 	return &runner
 }
@@ -152,7 +156,13 @@ func (r tester) verifySampleEvents(pkgManifest *packages.PackageManifest) []test
 		return []testrunner.TestResult{}
 	}
 
-	expectedDatasets, err := r.getExpectedDatasets(pkgManifest)
+	usesOTel, err := r.isDataStreamUsingOTelCollectorInput(pkgManifest)
+	if err != nil {
+		results, _ := defaultResultComposer.WithErrorf("cannot determine if the otelcol input is used: %w", err)
+		return results
+	}
+
+	expectedDatasets, err := r.getExpectedDatasets(pkgManifest, usesOTel)
 	if err != nil {
 		results, _ := defaultResultComposer.WithError(err)
 		return results
@@ -166,13 +176,13 @@ func (r tester) verifySampleEvents(pkgManifest *packages.PackageManifest) []test
 
 	var allResults []testrunner.TestResult
 	for _, sampleEventPath := range sampleEventPaths {
-		results := r.verifySampleEvent(sampleEventPath, pkgManifest, expectedDatasets, repositoryRoot)
+		results := r.verifySampleEvent(sampleEventPath, pkgManifest, expectedDatasets, usesOTel, repositoryRoot)
 		allResults = append(allResults, results...)
 	}
 	return allResults
 }
 
-func (r tester) verifySampleEvent(sampleEventPath string, pkgManifest *packages.PackageManifest, expectedDatasets []string, repositoryRoot *os.Root) []testrunner.TestResult {
+func (r tester) verifySampleEvent(sampleEventPath string, pkgManifest *packages.PackageManifest, expectedDatasets []string, usesOTel bool, repositoryRoot *os.Root) []testrunner.TestResult {
 	resultComposer := testrunner.NewResultComposer(testrunner.TestResult{
 		Name:       "Verify " + filepath.Base(sampleEventPath),
 		TestType:   TestType,
@@ -195,7 +205,7 @@ func (r tester) verifySampleEvent(sampleEventPath string, pkgManifest *packages.
 		fields.WithDefaultNumericConversion(),
 		fields.WithExpectedDatasets(expectedDatasets),
 		fields.WithEnabledImportAllECSSChema(true),
-		fields.WithOTelValidation(r.isDataStreamUsingOTelCollectorInput(pkgManifest)),
+		fields.WithOTelValidation(usesOTel),
 		fields.WithSchemaURLs(r.schemaURLs),
 	)
 	if err != nil {
@@ -236,7 +246,7 @@ func (r tester) getSampleEventPaths() ([]string, error) {
 	return matches, nil
 }
 
-func (r tester) getExpectedDatasets(pkgManifest *packages.PackageManifest) ([]string, error) {
+func (r tester) getExpectedDatasets(pkgManifest *packages.PackageManifest, usesOTel bool) ([]string, error) {
 	dsName := r.testFolder.DataStream
 	if dsName == "" {
 		// TODO: This should return the package name plus the policy name, but we don't know
@@ -253,7 +263,7 @@ func (r tester) getExpectedDatasets(pkgManifest *packages.PackageManifest) ([]st
 	if ds := dataStreamManifest.Dataset; ds != "" {
 		dataset = ds
 	}
-	if r.isDataStreamUsingOTelCollectorInput(pkgManifest) {
+	if usesOTel {
 		dataset = dataset + ".otel"
 	}
 	return []string{dataset}, nil
@@ -266,47 +276,58 @@ func (r tester) TearDown(ctx context.Context) error {
 // isDataStreamUsingOTelCollectorInput returns true if the data stream under test uses the
 // otelcol input type or sets use_otel_suffix, which is only allowed on data streams without
 // inputs. For input packages the singular PolicyTemplate.Input field is checked
-// directly. For composable integration packages the built manifest is read to resolve the
-// input type materialised from the required input package.
-func (r tester) isDataStreamUsingOTelCollectorInput(manifest *packages.PackageManifest) bool {
+// directly. For composable integration packages the package is built and its manifests
+// are read, as the input types are materialised from the required input packages at
+// build time. For other integration packages the source manifests are read.
+func (r tester) isDataStreamUsingOTelCollectorInput(manifest *packages.PackageManifest) (bool, error) {
 	// Input packages expose the input type directly in the singular Input field.
 	if slices.ContainsFunc(manifest.PolicyTemplates, func(t packages.PolicyTemplate) bool {
 		return t.Input == "otelcol"
 	}) {
-		return true
+		return true, nil
 	}
 
 	if r.testFolder.DataStream == "" {
-		return false
+		return false, nil
 	}
 
 	// Data streams with use_otel_suffix have no inputs to resolve, so the source
-	// manifest is enough and no build is needed.
+	// manifest is enough.
 	dsManifest, err := packages.ReadDataStreamManifestFromPackageRoot(r.packageRoot, r.testFolder.DataStream)
 	if err != nil {
-		logger.Debugf("failed to read data stream manifest for OTel detection: %v", err)
-		return false
+		return false, fmt.Errorf("failed to read data stream manifest: %w", err)
 	}
 	if dsManifest.UseOtelSuffix {
-		return true
+		return true, nil
+	}
+	// The build doesn't add or remove streams, so data streams without streams
+	// don't need to be built.
+	if len(dsManifest.Streams) == 0 {
+		return false, nil
 	}
 
-	// For composable integration packages, check the built manifest where "package:" references
-	// are materialised into concrete input types.
-	builtRoot, builtPkg, err := builder.ReadBuiltPackageManifest(r.packageRoot)
-	if err != nil {
-		logger.Debugf("failed to read built manifest for OTel detection: %v", err)
-		return false
-	}
-	builtDS, err := packages.ReadDataStreamManifestFromPackageRoot(builtRoot, r.testFolder.DataStream)
-	if err != nil || len(builtDS.Streams) == 0 {
-		return false
-	}
-	inputName := builtDS.Streams[0].Input
-	for _, pt := range builtPkg.PolicyTemplates {
-		if input := pt.FindInput(inputName); input != nil {
-			return input.Type == "otelcol"
+	if manifest.IsComposableIntegration() {
+		// For composable integration packages, "package:" references are only
+		// materialised into concrete input types in the built package.
+		builtPackageRoot, err := r.build.builtPackageRoot()
+		if err != nil {
+			return false, fmt.Errorf("failed to build composable package: %w", err)
+		}
+		manifest, err = packages.ReadPackageManifestFromPackageRoot(builtPackageRoot)
+		if err != nil {
+			return false, fmt.Errorf("failed to read built package manifest: %w", err)
+		}
+		dsManifest, err = packages.ReadDataStreamManifestFromPackageRoot(builtPackageRoot, r.testFolder.DataStream)
+		if err != nil {
+			return false, fmt.Errorf("failed to read built data stream manifest: %w", err)
 		}
 	}
-	return false
+
+	inputName := dsManifest.Streams[0].Input
+	for _, pt := range manifest.PolicyTemplates {
+		if input := pt.FindInput(inputName); input != nil {
+			return input.Type == "otelcol", nil
+		}
+	}
+	return false, nil
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/elastic/elastic-package/internal/install"
 	"github.com/elastic/elastic-package/internal/logger"
 	"github.com/elastic/elastic-package/internal/packages"
+	"github.com/elastic/elastic-package/internal/profile"
 	"github.com/elastic/elastic-package/internal/registry"
 	"github.com/elastic/elastic-package/internal/requiredinputs"
 	"github.com/elastic/elastic-package/internal/signal"
@@ -215,19 +216,10 @@ func testRunnerAssetCommandAction(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("can't load configuration: %w", err)
 	}
 
-	baseURL := stack.PackageRegistryBaseURL(profile, appConfig)
-	eprClient, err := registry.NewClient(baseURL, stack.RegistryClientOptions(baseURL, profile)...)
+	requiredInputsResolver, err := newRequiredInputsResolver(profile, appConfig, globalTestConfig.Asset, packageRoot)
 	if err != nil {
-		return fmt.Errorf("failed to create package registry client: %w", err)
+		return err
 	}
-	assetOverrides, err := globalTestConfig.Asset.RequiresSourceOverrides(packageRoot)
-	if err != nil {
-		return fmt.Errorf("failed to resolve requires source overrides: %w", err)
-	}
-	requiredInputsResolver := requiredinputs.NewRequiredInputsResolver(
-		eprClient,
-		requiredinputs.WithSourceOverrides(assetOverrides),
-	)
 
 	logger.Info(version.Version())
 	logger.Infof("elastic-stack: %s\n", stackVersion.Version())
@@ -326,15 +318,38 @@ func testRunnerStaticCommandAction(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("can't load configuration: %w", err)
 	}
 
+	// Composable integration packages are built by the static tests to resolve their
+	// required input packages, which are downloaded from the package registry.
+	var repositoryRoot *os.Root
+	var requiredInputsResolver requiredinputs.Resolver
+	if manifest.IsComposableIntegration() {
+		repositoryRoot, err = files.FindRepositoryRoot()
+		if err != nil {
+			return fmt.Errorf("locating repository root failed: %w", err)
+		}
+		defer repositoryRoot.Close()
+
+		profile, err := cobraext.GetProfileFlag(cmd)
+		if err != nil {
+			return err
+		}
+		requiredInputsResolver, err = newRequiredInputsResolver(profile, appConfig, globalTestConfig.Static, packageRoot)
+		if err != nil {
+			return err
+		}
+	}
+
 	logger.Info(version.Version())
 	runner := static.NewStaticTestRunner(static.StaticTestRunnerOptions{
-		PackageRoot:        packageRoot,
-		DataStreams:        dataStreams,
-		FailOnMissingTests: failOnMissing,
-		GlobalTestConfig:   globalTestConfig.Static,
-		WithCoverage:       testCoverage,
-		CoverageType:       testCoverageFormat,
-		SchemaURLs:         appConfig.SchemaURLs(),
+		PackageRoot:            packageRoot,
+		DataStreams:            dataStreams,
+		FailOnMissingTests:     failOnMissing,
+		GlobalTestConfig:       globalTestConfig.Static,
+		WithCoverage:           testCoverage,
+		CoverageType:           testCoverageFormat,
+		SchemaURLs:             appConfig.SchemaURLs(),
+		RepositoryRoot:         repositoryRoot,
+		RequiredInputsResolver: requiredInputsResolver,
 	})
 
 	results, err := testrunner.RunSuite(ctx, runner)
@@ -681,19 +696,10 @@ func testRunnerSystemCommandAction(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("can't load configuration: %w", err)
 	}
 
-	baseURL := stack.PackageRegistryBaseURL(profile, appConfig)
-	eprClient, err := registry.NewClient(baseURL, stack.RegistryClientOptions(baseURL, profile)...)
+	requiredInputsResolver, err := newRequiredInputsResolver(profile, appConfig, globalTestConfig.System, packageRoot)
 	if err != nil {
-		return fmt.Errorf("failed to create package registry client: %w", err)
+		return err
 	}
-	systemOverrides, err := globalTestConfig.System.RequiresSourceOverrides(packageRoot)
-	if err != nil {
-		return fmt.Errorf("failed to resolve requires source overrides: %w", err)
-	}
-	requiredInputsResolver := requiredinputs.NewRequiredInputsResolver(
-		eprClient,
-		requiredinputs.WithSourceOverrides(systemOverrides),
-	)
 
 	logger.Info(version.Version())
 	logger.Infof("elastic-stack: %s", info.Version.Number)
@@ -945,19 +951,10 @@ func testRunnerPolicyCommandAction(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("can't load configuration: %w", err)
 	}
 
-	baseURL := stack.PackageRegistryBaseURL(profile, appConfig)
-	eprClient, err := registry.NewClient(baseURL, stack.RegistryClientOptions(baseURL, profile)...)
+	requiredInputsResolver, err := newRequiredInputsResolver(profile, appConfig, globalTestConfig.Policy.GlobalRunnerTestConfig, packageRoot)
 	if err != nil {
-		return fmt.Errorf("failed to create package registry client: %w", err)
+		return err
 	}
-	policyOverrides, err := globalTestConfig.Policy.RequiresSourceOverrides(packageRoot)
-	if err != nil {
-		return fmt.Errorf("failed to resolve requires source overrides: %w", err)
-	}
-	requiredInputsResolver := requiredinputs.NewRequiredInputsResolver(
-		eprClient,
-		requiredinputs.WithSourceOverrides(policyOverrides),
-	)
 
 	logger.Info(version.Version())
 	logger.Infof("elastic-stack: %s", stackVersion.Version())
@@ -981,6 +978,22 @@ func testRunnerPolicyCommandAction(cmd *cobra.Command, args []string) error {
 	}
 
 	return processResults(results, testType, reportFormat, reportOutput, packageRoot, manifest.Name, manifest.Type, testCoverageFormat, testCoverage)
+}
+
+// newRequiredInputsResolver returns a resolver that downloads the required input packages
+// from the package registry configured for the profile, unless the test runner
+// configuration defines local source overrides for them.
+func newRequiredInputsResolver(prof *profile.Profile, appConfig *install.ApplicationConfiguration, runnerConfig testrunner.GlobalRunnerTestConfig, packageRoot string) (requiredinputs.Resolver, error) {
+	baseURL := stack.PackageRegistryBaseURL(prof, appConfig)
+	eprClient, err := registry.NewClient(baseURL, stack.RegistryClientOptions(baseURL, prof)...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create package registry client: %w", err)
+	}
+	overrides, err := runnerConfig.RequiresSourceOverrides(packageRoot)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve requires source overrides: %w", err)
+	}
+	return requiredinputs.NewRequiredInputsResolver(eprClient, requiredinputs.WithSourceOverrides(overrides)), nil
 }
 
 func processResults(results []testrunner.TestResult, testType testrunner.TestType, reportFormat, reportOutput, packageRoot, packageName, packageType, testCoverageFormat string, testCoverage bool) error {

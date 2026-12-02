@@ -7,10 +7,13 @@ package static
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
+	"github.com/elastic/elastic-package/internal/builder"
 	"github.com/elastic/elastic-package/internal/fields"
 	"github.com/elastic/elastic-package/internal/packages"
+	"github.com/elastic/elastic-package/internal/requiredinputs"
 	"github.com/elastic/elastic-package/internal/testrunner"
 )
 
@@ -30,6 +33,10 @@ type runner struct {
 	withCoverage       bool
 	coverageType       string
 	schemaURLs         fields.SchemaURLs
+
+	// build is shared with the testers, which build composable integration packages
+	// on demand to resolve the input types of their data streams.
+	build *packageBuild
 }
 
 type StaticTestRunnerOptions struct {
@@ -40,6 +47,12 @@ type StaticTestRunnerOptions struct {
 	WithCoverage       bool
 	CoverageType       string
 	SchemaURLs         fields.SchemaURLs
+
+	// RepositoryRoot and RequiredInputsResolver are used to build composable
+	// integration packages, whose input types are only known after resolving
+	// their required input packages.
+	RepositoryRoot         *os.Root
+	RequiredInputsResolver requiredinputs.Resolver
 }
 
 func NewStaticTestRunner(options StaticTestRunnerOptions) *runner {
@@ -51,6 +64,15 @@ func NewStaticTestRunner(options StaticTestRunnerOptions) *runner {
 		withCoverage:       options.WithCoverage,
 		coverageType:       options.CoverageType,
 		schemaURLs:         options.SchemaURLs,
+		build: &packageBuild{
+			options: builder.BuildOptions{
+				PackageRoot:            options.PackageRoot,
+				RepositoryRoot:         options.RepositoryRoot,
+				SchemaURLs:             options.SchemaURLs,
+				RequiredInputsResolver: options.RequiredInputsResolver,
+				SkipValidation:         true,
+			},
+		},
 	}
 	return &runner
 }
@@ -100,13 +122,14 @@ func (r *runner) GetTests(ctx context.Context) ([]testrunner.Tester, error) {
 
 	var testers []testrunner.Tester
 	for _, t := range tests {
-		testers = append(testers, NewStaticTester(StaticTesterOptions{
+		testers = append(testers, newStaticTester(staticTesterOptions{
 			PackageRoot:      r.packageRoot,
 			TestFolder:       t,
 			GlobalTestConfig: r.globalTestConfig,
 			WithCoverage:     r.withCoverage,
 			CoverageType:     r.coverageType,
 			SchemaURLs:       r.schemaURLs,
+			build:            r.build,
 		}))
 	}
 	return testers, nil
