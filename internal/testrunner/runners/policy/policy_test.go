@@ -1394,6 +1394,71 @@ service:
 `,
 			equal: false,
 		},
+		{
+			title: "boolean stream condition matches its string form (kibana#290497)",
+			expected: `
+inputs:
+    - type: journald
+      condition: false
+      streams:
+        - condition: true
+          data_stream:
+            dataset: system.auth
+`,
+			found: `
+inputs:
+    - type: journald
+      condition: "false"
+      streams:
+        - condition: "true"
+          data_stream:
+            dataset: system.auth
+`,
+			equal: true,
+		},
+		{
+			title: "different stream conditions are still different",
+			expected: `
+inputs:
+    - streams:
+        - condition: true
+`,
+			found: `
+inputs:
+    - streams:
+        - condition: "false"
+`,
+			equal: false,
+		},
+		{
+			title: "string stream condition is kept",
+			expected: `
+inputs:
+    - streams:
+        - condition: ${host.platform} == 'linux'
+`,
+			found: `
+inputs:
+    - streams:
+        - condition: ${host.platform} == 'windows'
+`,
+			equal: false,
+		},
+		{
+			title: "unused secret references pruned by Fleet (kibana#287642)",
+			expected: `
+inputs:
+    - type: cel
+secret_references:
+    - {}
+`,
+			found: `
+inputs:
+    - type: cel
+secret_references: []
+`,
+			equal: true,
+		},
 	}
 
 	for _, c := range cases {

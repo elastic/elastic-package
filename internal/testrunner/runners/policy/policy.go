@@ -155,9 +155,10 @@ var policyEntryFilters = []policyEntryFilter{
 			replace: "$1",
 		}},
 	}},
-	{name: "secret_references", elementsEntries: []policyEntryFilter{
-		{name: "id"},
-	}},
+	// Secret reference IDs change on every installation, so only the number of references
+	// would be left to compare. Since kibana#287642 (9.4, 9.5, 9.6.0) Fleet no longer lists
+	// references that the compiled inputs don't use, so even the number depends on the stack.
+	{name: "secret_references"},
 
 	// Avoid having to regenerate files every time the package version changes.
 	{name: "inputs", elementsEntries: []policyEntryFilter{
