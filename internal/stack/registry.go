@@ -32,6 +32,15 @@ func packageRegistryProxyToURL(profile *profile.Profile, appConfig *install.Appl
 	return registry.ProductionURL
 }
 
+// packageRegistryProxyMode returns the value of EPR_FEATURE_PROXY_MODE for the
+// package registry of the stack. It is "false" only if stack.epr.proxy_mode is false.
+func packageRegistryProxyMode(profile *profile.Profile) string {
+	if profile.Config(configElasticEPRProxyMode, "true") == "false" {
+		return "false"
+	}
+	return "true"
+}
+
 // PackageRegistryBaseURL returns the package registry base URL to be used, considering
 // profile settings and application configuration. The priority is given to
 // profile settings over application configuration.
