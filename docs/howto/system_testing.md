@@ -1033,7 +1033,7 @@ even though the build does not fail.
 
 By default, `elastic-package test system` command always performs these steps to run tests for a given package:
 1. Setup:
-    - Start the service to be tested with a given configuration (`data_stream/<name>/_dev/test/sytem/test-name-config.yml`) and variant (`_dev/deploy/variants.yml`).
+    - Start the service to be tested with a given configuration (`data_stream/<name>/_dev/test/system/test-name-config.yml`) and variant (`_dev/deploy/variants.yml`).
     - Build and install the package
     - Create the required resources in Elasticsearch to configure the ingestion of data through the Elastic Agent.
         - test policy
@@ -1056,7 +1056,7 @@ By default, `elastic-package test system` command always performs these steps to
 
 This process is repeated for each combination of:
 - data stream `D`, if the package is of `integration` type.
-- configuration file defined under `_dev/test/sytem` folder.
+- configuration file defined under `_dev/test/system` folder.
 - variant (`_dev/deploy/variants.yml`).
 
 It's possible also to run these steps independently. For that it is required to set which configuration file (`--config-file`)

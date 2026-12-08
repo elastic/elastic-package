@@ -131,7 +131,7 @@ make build
 ```
 
 This option can be also configured on existing clones with the following commands. Be aware that these commands
-will remove uncommited changes.
+will remove uncommitted changes.
 ```bash
 git config core.autocrlf input
 git rm --cached -r .
@@ -164,7 +164,7 @@ Usually, this process would require the following manual steps:
    ```
 3. Go to the integrations repository, and update go.mod and go.sum with that changeset:
    ```bash
-   cd /path/to/integrations/repostiory
+   cd /path/to/integrations/repository
    go mod edit -replace github.com/elastic/elastic-package=github.com/<your_github_user>/elastic-package@1131866bcff98c29e2c84bcc1c772fff4307aaca
    go mod tidy
    ```

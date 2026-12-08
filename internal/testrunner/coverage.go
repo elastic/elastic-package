@@ -121,7 +121,7 @@ func generateBaseFileCoverageReport(root *os.Root, packageName, path, format str
 	case "generic":
 		return generateBaseGenericFileCoverageReport(root, packageName, path, covered)
 	default:
-		return nil, fmt.Errorf("unknwon coverage format %s", format)
+		return nil, fmt.Errorf("unknown coverage format %s", format)
 	}
 }
 

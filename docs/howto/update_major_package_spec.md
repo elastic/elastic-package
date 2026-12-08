@@ -38,7 +38,7 @@ connection, you could use `client.geo`.
 
 Package Spec 3.0.0 doesn't allow to use dotted notation in yaml configuration in
 manifests. Previous implementation could lead to ambiguous results if the same
-setting was included with and withoud dotted notation.
+setting was included with and without dotted notation.
 
 This is commonly found in `conditions` or in `elasticsearch` settings.
 

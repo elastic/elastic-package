@@ -61,7 +61,7 @@ To expose local packages in the Package Registry, build them first and boot up t
 
 For details on how to connect the service with the Elastic stack, see the [service command](https://github.com/elastic/elastic-package/blob/main/README.md#elastic-package-service).
 
-You can customize your stack using profile settings, see [Elastic Package profiles](https://github.com/elastic/elastic-package/blob/main/README.md#elastic-package-profiles-1) section. These settings can be also overriden with the --parameter flag. Settings configured this way are not persisted.
+You can customize your stack using profile settings, see [Elastic Package profiles](https://github.com/elastic/elastic-package/blob/main/README.md#elastic-package-profiles-1) section. These settings can be also overridden with the --parameter flag. Settings configured this way are not persisted.
 
 There are different providers supported, that can be selected with the --provider flag.
 - compose: Starts a local stack using Docker Compose. This is the default.
@@ -132,7 +132,7 @@ func setupStackCommand() *cobraext.Command {
 
 			appConfig, err := install.Configuration()
 			if err != nil {
-				return fmt.Errorf("can't load configuation: %w", err)
+				return fmt.Errorf("can't load configuration: %w", err)
 			}
 
 			// Parameters provided through the CLI are not persisted.
@@ -229,7 +229,7 @@ func setupStackCommand() *cobraext.Command {
 
 			appConfig, err := install.Configuration()
 			if err != nil {
-				return fmt.Errorf("can't load configuation: %w", err)
+				return fmt.Errorf("can't load configuration: %w", err)
 			}
 
 			err = provider.Update(cmd.Context(), stack.Options{
@@ -334,7 +334,7 @@ func setupStackCommand() *cobraext.Command {
 
 			appConfig, err := install.Configuration()
 			if err != nil {
-				return fmt.Errorf("can't load configuation: %w", err)
+				return fmt.Errorf("can't load configuration: %w", err)
 			}
 
 			servicesStatus, err := provider.Status(cmd.Context(), stack.Options{
