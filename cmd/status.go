@@ -112,7 +112,7 @@ func statusCommandAction(cmd *cobra.Command, args []string) error {
 
 	err = validateExtraInfoParameters(extraParameters)
 	if err != nil {
-		return fmt.Errorf("validating info paramaters failed: %w", err)
+		return fmt.Errorf("validating info parameters failed: %w", err)
 
 	}
 

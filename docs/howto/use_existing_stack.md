@@ -67,7 +67,7 @@ variables as described in the previous section, and then run:
 elastic-package stack up -v -d --provider environment
 ```
 
-After this command finishes succesfully, your environment will be ready to use
+After this command finishes successfully, your environment will be ready to use
 with Fleet and it will have an enrolled Elastic Agent. `elastic-package` will be
 configured to run any of its commands with it.
 

@@ -41,7 +41,7 @@ majors where it doesn't work anymore.
 
 As a developer you also need to take into account that maintaining different
 versions of the package for different versions of the Elastic Stack will require
-of different code bases (or branches) and the neccesity of backport or
+of different code bases (or branches) and the necessity of backport or
 cherry-pick bugfixes between them.
 
 For more recommendations, read the section below about recommendations on support for
@@ -74,7 +74,7 @@ versions will provide more value to them for a longer time. There can be users
 your fixes if their versions are supported.
 
 
-## Recomendations on support for multiple versions
+## Recommendations on support for multiple versions
 
 ### Support for multiple majors
 

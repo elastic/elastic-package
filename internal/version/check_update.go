@@ -106,7 +106,7 @@ func CheckUpdate(ctx context.Context) {
 	}
 
 	if err := writeLatestReleaseToCache(release); err != nil {
-		logger.Debugf("failed to write latest versoin to cache file: %v", err)
+		logger.Debugf("failed to write latest version to cache file: %v", err)
 	}
 }
 

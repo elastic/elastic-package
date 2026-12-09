@@ -131,7 +131,7 @@ make build
 ```
 
 This option can be also configured on existing clones with the following commands. Be aware that these commands
-will remove uncommited changes.
+will remove uncommitted changes.
 ```bash
 git config core.autocrlf input
 git rm --cached -r .
@@ -164,7 +164,7 @@ Usually, this process would require the following manual steps:
    ```
 3. Go to the integrations repository, and update go.mod and go.sum with that changeset:
    ```bash
-   cd /path/to/integrations/repostiory
+   cd /path/to/integrations/repository
    go mod edit -replace github.com/elastic/elastic-package=github.com/<your_github_user>/elastic-package@1131866bcff98c29e2c84bcc1c772fff4307aaca
    go mod tidy
    ```
@@ -694,7 +694,7 @@ To expose local packages in the Package Registry, build them first and boot up t
 
 For details on how to connect the service with the Elastic stack, see the [service command](https://github.com/elastic/elastic-package/blob/main/README.md#elastic-package-service).
 
-You can customize your stack using profile settings, see [Elastic Package profiles](https://github.com/elastic/elastic-package/blob/main/README.md#elastic-package-profiles-1) section. These settings can be also overriden with the --parameter flag. Settings configured this way are not persisted.
+You can customize your stack using profile settings, see [Elastic Package profiles](https://github.com/elastic/elastic-package/blob/main/README.md#elastic-package-profiles-1) section. These settings can be also overridden with the --parameter flag. Settings configured this way are not persisted.
 
 There are different providers supported, that can be selected with the --provider flag.
 - compose: Starts a local stack using Docker Compose. This is the default.
