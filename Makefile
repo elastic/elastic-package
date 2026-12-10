@@ -88,7 +88,7 @@ test-stack-command-8x:
 	./scripts/test-stack-command.sh 8.19.27-7e32928a-SNAPSHOT
 
 test-stack-command-9x:
-	./scripts/test-stack-command.sh 9.7.0-b2c81e07-SNAPSHOT
+	./scripts/test-stack-command.sh 9.7.0-e52ba32f-SNAPSHOT
 
 test-stack-command-with-apm-server:
 	APM_SERVER_ENABLED=true ./scripts/test-stack-command.sh
@@ -140,7 +140,7 @@ test-build-install-zip:
 	./scripts/test-build-install-zip.sh
 
 test-build-install-zip-9x-snapshot:
-	./scripts/test-build-install-zip.sh 9.7.0-b2c81e07-SNAPSHOT
+	./scripts/test-build-install-zip.sh 9.7.0-e52ba32f-SNAPSHOT
 
 test-build-install-zip-file:
 	./scripts/test-build-install-zip-file.sh
