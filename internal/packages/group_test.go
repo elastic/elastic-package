@@ -1,0 +1,170 @@
+// Copyright Elasticsearch B.V. and/or licensed to Elasticsearch B.V. under one
+// or more contributor license agreements. Licensed under the Elastic License;
+// you may not use this file except in compliance with the Elastic License.
+
+package packages
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const groupFixture = "../../test/packages/groups/nginx"
+
+func absPath(t *testing.T, path string) string {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	require.NoError(t, err)
+	return abs
+}
+
+// mixedGroupAndPackageDir returns a directory holding both group.yml and
+// manifest.yml, as a built package with a group does.
+func mixedGroupAndPackageDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, GroupDefinitionFile), []byte("title: Mixed\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, PackageManifestFile), []byte("name: mixed\n"), 0o644))
+	return dir
+}
+
+func TestFindParentGroup(t *testing.T) {
+	cases := []struct {
+		title       string
+		packageRoot string
+		found       bool
+		groupRoot   string
+	}{
+		{
+			title:       "integration member",
+			packageRoot: filepath.Join(groupFixture, "nginx"),
+			found:       true,
+			groupRoot:   groupFixture,
+		},
+		{
+			title:       "input member",
+			packageRoot: filepath.Join(groupFixture, "nginx_otel"),
+			found:       true,
+			groupRoot:   groupFixture,
+		},
+		{
+			title:       "flat package",
+			packageRoot: "../../test/packages/parallel/nginx",
+			found:       false,
+		},
+		{
+			title:       "only the direct parent is checked",
+			packageRoot: filepath.Join(groupFixture, "nginx", "data_stream", "access"),
+			found:       false,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.title, func(t *testing.T) {
+			groupRoot, found, err := FindParentGroup(absPath(t, c.packageRoot))
+			require.NoError(t, err)
+			assert.Equal(t, c.found, found)
+			if c.found {
+				assert.Equal(t, absPath(t, c.groupRoot), groupRoot)
+			} else {
+				assert.Empty(t, groupRoot)
+			}
+		})
+	}
+
+	t.Run("relative path", func(t *testing.T) {
+		groupRoot, found, err := FindParentGroup(filepath.Join(groupFixture, "nginx"))
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, absPath(t, groupFixture), groupRoot)
+	})
+
+	t.Run("parent with group.yml and manifest.yml is not a group", func(t *testing.T) {
+		parent := mixedGroupAndPackageDir(t)
+		member := filepath.Join(parent, "member")
+		require.NoError(t, os.Mkdir(member, 0o755))
+
+		groupRoot, found, err := FindParentGroup(member)
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.Empty(t, groupRoot)
+	})
+}
+
+func TestIsGroupDirectory(t *testing.T) {
+	cases := []struct {
+		title    string
+		dir      string
+		expected bool
+	}{
+		{
+			title:    "group directory",
+			dir:      groupFixture,
+			expected: true,
+		},
+		{
+			title:    "group member",
+			dir:      filepath.Join(groupFixture, "nginx"),
+			expected: false,
+		},
+		{
+			title:    "group img directory",
+			dir:      filepath.Join(groupFixture, "img"),
+			expected: false,
+		},
+		{
+			title:    "flat package",
+			dir:      "../../test/packages/parallel/nginx",
+			expected: false,
+		},
+		{
+			title:    "directory that does not exist",
+			dir:      filepath.Join(groupFixture, "not_there"),
+			expected: false,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.title, func(t *testing.T) {
+			isGroup, err := IsGroupDirectory(c.dir)
+			require.NoError(t, err)
+			assert.Equal(t, c.expected, isGroup)
+		})
+	}
+
+	t.Run("group.yml and manifest.yml", func(t *testing.T) {
+		isGroup, err := IsGroupDirectory(mixedGroupAndPackageDir(t))
+		require.NoError(t, err)
+		assert.False(t, isGroup)
+	})
+
+	t.Run("group.yml is a directory", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, GroupDefinitionFile), 0o755))
+
+		isGroup, err := IsGroupDirectory(dir)
+		require.NoError(t, err)
+		assert.False(t, isGroup)
+	})
+
+	t.Run("unreadable directory returns an error", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("directory permissions work differently on Windows")
+		}
+		if os.Getuid() == 0 {
+			t.Skip("permissions are not enforced for root")
+		}
+		dir := t.TempDir()
+		locked := filepath.Join(dir, "locked")
+		require.NoError(t, os.Mkdir(locked, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+		_, err := IsGroupDirectory(locked)
+		require.Error(t, err)
+	})
+}
