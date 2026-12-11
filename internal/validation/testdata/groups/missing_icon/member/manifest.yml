@@ -1,0 +1,38 @@
+format_version: 3.6.0
+name: member
+title: Group member
+description: Minimal input package used as a group member in tests.
+version: 0.1.0
+type: input
+categories:
+  - custom
+conditions:
+  kibana:
+    version: "^9.4.0"
+  elastic:
+    subscription: basic
+icons:
+  - src: /img/logo_member.svg
+    title: Member logo
+    size: 32x32
+    type: image/svg+xml
+policy_templates:
+  - name: member
+    type: logs
+    title: Member logs
+    description: Collect logs for the group member test fixture.
+    input: logfile
+    template_paths:
+      - input.yml.hbs
+    vars:
+      - name: paths
+        type: text
+        title: Paths
+        multi: true
+        required: true
+        show_user: true
+        default:
+          - /var/log/member/*.log
+owner:
+  github: elastic/ecosystem
+  type: elastic
