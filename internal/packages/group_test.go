@@ -96,6 +96,52 @@ func TestFindParentGroup(t *testing.T) {
 	})
 }
 
+func TestFindPackageRootFromGroups(t *testing.T) {
+	t.Run("group directory", func(t *testing.T) {
+		groupRoot := absPath(t, groupFixture)
+
+		_, err := FindPackageRootFrom(groupRoot)
+		require.ErrorIs(t, err, ErrGroupDirectory)
+		assert.NotErrorIs(t, err, ErrPackageRootNotFound)
+		assert.Contains(t, err.Error(), groupRoot)
+	})
+
+	cases := []struct {
+		title       string
+		fromDir     string
+		packageRoot string
+	}{
+		{
+			title:       "member root",
+			fromDir:     filepath.Join(groupFixture, "nginx"),
+			packageRoot: filepath.Join(groupFixture, "nginx"),
+		},
+		{
+			title:       "member subdirectory",
+			fromDir:     filepath.Join(groupFixture, "nginx", "data_stream", "access"),
+			packageRoot: filepath.Join(groupFixture, "nginx"),
+		},
+		{
+			title:       "flat package subdirectory",
+			fromDir:     "../../test/packages/parallel/nginx/data_stream",
+			packageRoot: "../../test/packages/parallel/nginx",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.title, func(t *testing.T) {
+			packageRoot, err := FindPackageRootFrom(absPath(t, c.fromDir))
+			require.NoError(t, err)
+			assert.Equal(t, absPath(t, c.packageRoot), packageRoot)
+		})
+	}
+
+	t.Run("group subdirectory behaves as any other directory", func(t *testing.T) {
+		_, err := FindPackageRootFrom(absPath(t, filepath.Join(groupFixture, "img")))
+		require.ErrorIs(t, err, ErrPackageRootNotFound)
+		assert.NotErrorIs(t, err, ErrGroupDirectory)
+	})
+}
+
 func TestIsGroupDirectory(t *testing.T) {
 	cases := []struct {
 		title    string
