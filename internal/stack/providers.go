@@ -84,5 +84,12 @@ func (*composeProvider) Dump(ctx context.Context, options DumpOptions) ([]DumpRe
 }
 
 func (*composeProvider) Status(ctx context.Context, options Options) ([]ServiceStatus, error) {
-	return Status(ctx, options)
+	services, err := Status(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+
+	setURLs(services, options.Profile)
+
+	return services, nil
 }
