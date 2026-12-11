@@ -6,14 +6,18 @@ package kubectl
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 	"helm.sh/helm/v3/pkg/kube"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	kresource "k8s.io/cli-runtime/pkg/resource"
 	"k8s.io/client-go/rest"
@@ -21,7 +25,14 @@ import (
 	"github.com/elastic/elastic-package/internal/logger"
 )
 
-const readinessTimeout = 10 * time.Minute
+const (
+	readinessTimeout = 10 * time.Minute
+
+	// readinessPollInterval and maxReadinessRetries are the values used by the
+	// Helm waiter.
+	readinessPollInterval = 2 * time.Second
+	maxReadinessRetries   = 30
+)
 
 type resource struct {
 	APIVersion string   `yaml:"apiVersion"`
@@ -78,7 +89,7 @@ func Apply(ctx context.Context, definitionsPath []string) error {
 	}
 
 	logger.Debugf("Handle \"apply\" command output")
-	err = handleApplyCommandOutput(out)
+	err = handleApplyCommandOutput(ctx, out)
 	if err != nil {
 		return fmt.Errorf("can't handle command output: %w", err)
 	}
@@ -94,14 +105,14 @@ func ApplyStdin(ctx context.Context, input []byte) error {
 	}
 
 	logger.Debugf("Handle \"apply\" command output")
-	err = handleApplyCommandOutput(out)
+	err = handleApplyCommandOutput(ctx, out)
 	if err != nil {
 		return fmt.Errorf("can't handle command output: %w", err)
 	}
 	return nil
 }
 
-func handleApplyCommandOutput(out []byte) error {
+func handleApplyCommandOutput(ctx context.Context, out []byte) error {
 	logger.Debugf("Extract resources from command output")
 	resources, err := extractResources(out)
 	if err != nil {
@@ -109,14 +120,20 @@ func handleApplyCommandOutput(out []byte) error {
 	}
 
 	logger.Debugf("Wait for ready resources")
-	err = waitForReadyResources(resources)
+	err = waitForReadyResources(ctx, resources)
 	if err != nil {
 		return fmt.Errorf("resources are not ready: %w", err)
 	}
 	return nil
 }
 
-func waitForReadyResources(resources []resource) error {
+// readyChecker reports whether a Kubernetes resource is ready. It is implemented
+// by the Helm kube.ReadyChecker.
+type readyChecker interface {
+	IsReady(ctx context.Context, info *kresource.Info) (bool, error)
+}
+
+func waitForReadyResources(ctx context.Context, resources []resource) error {
 	var resList kube.ResourceList
 	for _, r := range resources {
 		resInfo, err := createResourceInfo(r)
@@ -126,22 +143,68 @@ func waitForReadyResources(resources []resource) error {
 		resList = append(resList, resInfo)
 	}
 
-	kubeClient := kube.New(nil)
-	kubeClient.Log = func(s string, i ...interface{}) {
-		logger.Debugf(s, i...)
+	clientSet, err := kube.New(nil).Factory.KubernetesClientSet()
+	if err != nil {
+		return fmt.Errorf("can't create Kubernetes client: %w", err)
 	}
-	// In case of elastic-agent daemonset Wait will not work as expected
+	// In case of elastic-agent daemonset the wait will not work as expected
 	// because in single node clusters one pod of the daemonset can always
 	// be unavailable (DaemonSet.spec.updateStrategy.rollingUpdate.maxUnavailable defaults to 1).
 	// daemonSetReady will return true regardless of the pod not being ready yet.
 	// Can be solved with multi-node clusters.
-	// TODO: Support context cancelation in this wait. We rely on a helm waiter
-	// that doesn't support it.
-	err := kubeClient.Wait(resList, readinessTimeout)
+	checker := kube.NewReadyChecker(clientSet, logger.Debugf, kube.PausedAsReady(true))
+	err = waitUntilReady(ctx, &checker, resList, readinessPollInterval, readinessTimeout)
 	if err != nil {
 		return fmt.Errorf("waiter failed: %w", err)
 	}
 	return nil
+}
+
+// waitUntilReady polls the resources until all of them are ready, the timeout
+// expires or ctx is canceled. It follows the waiter behind kube.Client.Wait,
+// which doesn't support cancelation: retryable errors are retried up to
+// maxReadinessRetries times in a row for each resource.
+func waitUntilReady(ctx context.Context, checker readyChecker, resources kube.ResourceList, interval, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	numberOfErrors := make([]int, len(resources))
+	return wait.PollUntilContextCancel(ctx, interval, true, func(ctx context.Context) (bool, error) {
+		for i, info := range resources {
+			ready, err := checker.IsReady(ctx, info)
+			if isRetryableError(err) {
+				numberOfErrors[i]++
+				if numberOfErrors[i] > maxReadinessRetries {
+					return false, fmt.Errorf("can't check readiness of %s/%s after %d retries: %w", info.Namespace, info.Name, maxReadinessRetries, err)
+				}
+				logger.Debugf("Retrying readiness check of %s/%s (%d/%d): %v", info.Namespace, info.Name, numberOfErrors[i], maxReadinessRetries, err)
+				return false, nil
+			}
+			numberOfErrors[i] = 0
+			if err != nil {
+				return false, fmt.Errorf("can't check readiness of %s/%s: %w", info.Namespace, info.Name, err)
+			}
+			if !ready {
+				return false, nil
+			}
+		}
+		return true, nil
+	})
+}
+
+// isRetryableError reports whether err may be temporary, with the same rules as
+// the Helm waiter: errors that are not API errors, rate limiting and server
+// errors other than 501 are retried.
+func isRetryableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var statusErr *apierrors.StatusError
+	if !errors.As(err, &statusErr) {
+		return true
+	}
+	code := statusErr.Status().Code
+	return code == 0 || code == http.StatusTooManyRequests || (code >= 500 && code != http.StatusNotImplemented)
 }
 
 func extractResources(output []byte) ([]resource, error) {
