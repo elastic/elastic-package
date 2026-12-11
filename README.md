@@ -887,6 +887,8 @@ status:
     base_url: https://raw.githubusercontent.com/elastic/kibana
 ```
 
+For air-gapped environments, see [this guide](./docs/howto/air_gapped.md).
+
 ## Elastic Package profiles
 
 The `profiles` subcommand allows to work with different configurations. By default,
@@ -913,6 +915,8 @@ The following settings are available per profile:
   the Elastic Cloud APIs. It defaults to `https://cloud.elastic.co`.
 * `stack.epr.proxy_to` indicates the local Package Registry to proxy requests to the configured
   endpoint. When not set, it uses `https://epr.elastic.co`.
+* `stack.epr.proxy_mode` can be set to false so the local Package Registry only serves the
+  packages built locally, without proxy. Supported only by the compose provider. Defaults to true.
 * `stack.epr.base_url` indicates the Package Registry endpoint to use for requests. When not set,
   it uses `https://epr.elastic.co`.
 * `stack.geoip_dir` defines a directory with GeoIP databases that can be used by

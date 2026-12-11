@@ -22,7 +22,7 @@ func Update(ctx context.Context, options Options) error {
 		return fmt.Errorf("creating stack files failed: %w", err)
 	}
 
-	err = docker.Pull(PackageRegistryBaseImage)
+	err = docker.Pull(packageRegistryBaseImage(options.AppConfig, options.StackVersion))
 	if err != nil {
 		return fmt.Errorf("pulling package-registry docker image failed: %w", err)
 	}

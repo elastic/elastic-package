@@ -224,3 +224,15 @@ status:
 		})
 	}
 }
+
+func TestImageRefOverridesForVersion_PackageRegistry(t *testing.T) {
+	s := stack{ImageRefOverrides: map[string]ImageRefs{
+		"9.5.6": {PackageRegistry: "mirror.example/package-registry/package-registry:v1.41.2"},
+	}}
+
+	assert.Equal(t, "mirror.example/package-registry/package-registry:v1.41.2", s.ImageRefOverridesForVersion("9.5.6").PackageRegistry)
+	assert.Empty(t, s.ImageRefOverridesForVersion("9.5.5").PackageRegistry)
+
+	t.Setenv("PACKAGE_REGISTRY_IMAGE_REF_OVERRIDE", "env.example/package-registry/package-registry:v1.41.2")
+	assert.Equal(t, "env.example/package-registry/package-registry:v1.41.2", s.ImageRefOverridesForVersion("9.5.6").PackageRegistry)
+}
