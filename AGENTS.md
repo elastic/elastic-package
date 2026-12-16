@@ -3,6 +3,15 @@
 Contribution rules for people and agents. Change rules here; other docs link to these sections.
 Rules for AI-assisted contributions are in [AI.md](AI.md).
 
+## Agent Skills
+
+Skills live in `.agents/skills/`. `.claude/skills`, `.github/skills` and `.cursor/skills` are
+symlinks to it.
+
+- `review-pr`: read-only review of a PR number, a branch, or the current branch against `main`.
+  Writes a gitignored report to `.agents/review-pr-output-<target>.md`.
+- `open-pull-request`: drafts a PR body from `.github/PULL_REQUEST_TEMPLATE.md`.
+
 ## Build & Test
 
 ```bash
