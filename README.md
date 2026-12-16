@@ -96,6 +96,8 @@ Some sub-commands are Docker-based, check you also have Docker installed. In cas
 
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the pull request flow, and [AGENTS.md](AGENTS.md) for the contribution rules.
+
 Even though the project is "go-gettable", there is the [`Makefile`](./Makefile) present, which can be used to build,
 install, format the source code among others. Some examples of the available targets are:
 
