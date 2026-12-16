@@ -127,6 +127,10 @@ while IFS= read -r -d '' package ; do
     echo "        agents:"
     echo "          provider: \"gcp\""
     echo "          image: \"${UBUNTU_X86_64_AGENT_IMAGE}\""
+    # The auditd_manager system test needs the host audit connection for itself.
+    if [[ "${package_name}" == "auditd_manager" ]]; then
+        echo "          disableAuditbeat: true"
+    fi
     echo "        plugins:"
     echo "          # See https://github.com/elastic/oblt-infra/blob/main/conf/resources/repos/integrations/01-gcp-buildkite-oidc.tf"
     echo "          # This plugin authenticates to Google Cloud using the OIDC token."
