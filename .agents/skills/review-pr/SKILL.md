@@ -18,12 +18,12 @@ authenticated `gh` CLI.
 
 ```bash
 gh pr view 4186 --repo elastic/elastic-package --json headRefName,baseRefName,title,url,body
-git fetch origin pull/4186/head
-git diff <baseRefName>...FETCH_HEAD --stat
-git diff <baseRefName>...FETCH_HEAD
+gh pr diff 4186 --repo elastic/elastic-package --name-only
+gh pr diff 4186 --repo elastic/elastic-package
 ```
 
-Use `origin/<baseRefName>` if the local base branch is behind. Keep the PR title and body: the
+`gh pr diff` reads the PR from `elastic/elastic-package` whatever `origin` points to (a fork, for
+most contributors), and needs no fetch. Keep the PR title and body: the
 checklist asks whether the title works as a release note, whether the body states downstream
 impact, references an agreed issue or proposal document and fills in the Generative AI
 disclosure.
@@ -44,7 +44,9 @@ git diff main...HEAD
 git status --short                 # uncommitted changes are part of the review
 ```
 
-If the current branch is `main` and no argument was given, report that there is nothing to review.
+If the current branch is `main` and no argument was given, review the uncommitted changes
+(`git diff HEAD` plus untracked files from `git status --short`); report that there is nothing to
+review only when `git status --short` is empty.
 
 ## Step 2 — Categorise changed files
 
@@ -92,11 +94,12 @@ rather than checking it out.
   A non-empty diff means `README.md` is stale. Then run `git restore README.md`. Skip this check
   (and say so) if `README.md` already had uncommitted changes before you ran it.
 - **`go.mod` changed**: `go mod tidy` followed by `git diff --exit-code go.mod go.sum`, then
-  restore them the same way.
+  `git restore go.mod go.sum`. Skip this check (and say so) if either file already had
+  uncommitted changes before you ran it.
 - **Test packages changed**: do not start a stack. Tell the user which packages to run with
   `elastic-package test`, and whether to comment `test integrations` on the PR.
-- **`make check-static`**: only when `git status --short` is empty, because it fails on an
-  uncommitted tree by design.
+- **Never run `make check-static`**: its prerequisites (`format`, `licenser`, `gomod`, `update`)
+  rewrite files even on a clean tree. Tell the user to run it themselves after committing.
 
 ## Step 5 — Write the report
 
