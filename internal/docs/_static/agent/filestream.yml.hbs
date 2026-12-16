@@ -1,11 +1,11 @@
 paths:
 {{#each paths as |path|}}
-  - {{path}}
+  - {{escape_string path}}
 {{/each}}
 {{#if exclude_files}}
 prospector.scanner.exclude_files:
 {{#each exclude_files as |pattern f|}}
-  - {{pattern}}
+  - {{escape_string pattern}}
 {{/each}}
 {{/if}}
 {{#if multiline_json}}
@@ -22,7 +22,7 @@ multiline.timeout: 10
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event

@@ -12,7 +12,7 @@ redact.delete: {{delete_redacted_fields}}
 {{#if redact_fields}}
 redact.fields:
 {{#each redact_fields as |field|}}
-  - {{field}}
+  - {{escape_string field}}
 {{/each}}
 {{/if}}
 
@@ -22,19 +22,19 @@ regexp:
 {{/if}}
 
 {{#if username}}
-auth.basic.user: {{username}}
+auth.basic.user: {{escape_string username}}
 {{/if}}
 {{#if password}}
-auth.basic.password: {{password}}
+auth.basic.password: {{escape_string password}}
 {{/if}}
 
 {{#unless username}}
 {{#unless password}}
 {{#if digest_username}}
-auth.digest.user: {{digest_username}}
+auth.digest.user: {{escape_string digest_username}}
 {{/if}}
 {{#if digest_password}}
-auth.digest.password: {{digest_password}}
+auth.digest.password: {{escape_string digest_password}}
 {{#if digest_no_reuse}}
 auth.digest.no_reuse: true
 {{/if}}
@@ -43,7 +43,7 @@ auth.digest.no_reuse: true
 {{/unless}}
 
 {{#if pipeline}}
-pipeline: {{pipeline}}
+pipeline: {{escape_string pipeline}}
 {{/if}}
 
 {{#unless username}}
@@ -51,43 +51,43 @@ pipeline: {{pipeline}}
 {{#unless digest_username}}
 {{#unless digest_password}}
 {{#if oauth_id}}
-auth.oauth2.client.id: {{oauth_id}}
+auth.oauth2.client.id: {{escape_string oauth_id}}
 {{/if}}
 {{#if oauth_secret}}
-auth.oauth2.client.secret: {{oauth_secret}}
+auth.oauth2.client.secret: {{escape_string oauth_secret}}
 {{/if}}
 {{#if oauth_token_url}}
-auth.oauth2.token_url: {{oauth_token_url}}
+auth.oauth2.token_url: {{escape_string oauth_token_url}}
 {{/if}}
 {{#if oauth_provider}}
-auth.oauth2.provider: {{oauth_provider}}
+auth.oauth2.provider: {{escape_string oauth_provider}}
 {{/if}}
 {{#if oauth_scopes}}
 auth.oauth2.scopes:
 {{#each oauth_scopes as |scope|}}
-  - {{scope}}
+  - {{escape_string scope}}
 {{/each}}
 {{/if}}
 {{#if oauth_google_credentials_file}}
-auth.oauth2.google.credentials_file: {{oauth_google_credentials_file}}
+auth.oauth2.google.credentials_file: {{escape_string oauth_google_credentials_file}}
 {{/if}}
 {{#if oauth_google_credentials_json}}
-auth.oauth2.google.credentials_json: '{{oauth_google_credentials_json}}'
+auth.oauth2.google.credentials_json: {{escape_string oauth_google_credentials_json}}
 {{/if}}
 {{#if oauth_google_jwt_file}}
-auth.oauth2.google.jwt_file: {{oauth_google_jwt_file}}
+auth.oauth2.google.jwt_file: {{escape_string oauth_google_jwt_file}}
 {{/if}}
 {{#if oauth_google_jwt_json}}
-auth.oauth2.google.jwt_json: {{oauth_google_jwt_json}}
+auth.oauth2.google.jwt_json: {{escape_string oauth_google_jwt_json}}
 {{/if}}
 {{#if oauth_google_delegated_account}}
-auth.oauth2.google.delegated_account: {{oauth_google_delegated_account}}
+auth.oauth2.google.delegated_account: {{escape_string oauth_google_delegated_account}}
 {{/if}}
 {{#if oauth_azure_tenant_id}}
-auth.oauth2.azure.tenant_id: {{oauth_azure_tenant_id}}
+auth.oauth2.azure.tenant_id: {{escape_string oauth_azure_tenant_id}}
 {{/if}}
 {{#if oauth_azure_resource}}
-auth.oauth2.azure.resource: {{oauth_azure_resource}}
+auth.oauth2.azure.resource: {{escape_string oauth_azure_resource}}
 {{/if}}
 {{#if oauth_okta_jwk_file}}
 auth.oauth2.okta.jwk_file: {{oauth_okta_jwk_file}}
@@ -113,7 +113,7 @@ resource.ssl:
   {{resource_ssl}}
 {{/if}}
 {{#if resource_proxy_url}}
-resource.proxy_url: {{resource_proxy_url}}
+resource.proxy_url: {{escape_string resource_proxy_url}}
 {{/if}}
 {{#if resource_retry_max_attempts}}
 resource.retry.max_attempts: {{resource_retry_max_attempts}}
@@ -130,7 +130,7 @@ resource.redirect.forward_headers: {{resource_redirect_forward_headers}}
 {{#if resource_redirect_headers_ban_list}}
 resource.redirect.headers_ban_list:
 {{#each resource_redirect_headers_ban_list as |item|}}
-  - {{item}}
+  - {{escape_string item}}
 {{/each}}
 {{/if}}
 {{#if resource_redirect_max_redirects}}
@@ -151,7 +151,7 @@ resource.tracer.maxbackups: 5
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event

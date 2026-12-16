@@ -1,14 +1,14 @@
 {{#if hosts}}
 hosts:
 {{#each hosts as |host i|}}
-- {{host}}
+- {{escape_string host}}
 {{/each}}
 {{/if}}
 {{#if username}}
 username: {{username}}
 {{/if}}
 {{#if password}}
-password: {{password}}
+password: {{escape_string password}}
 {{/if}}
 {{#if scan_frequency}}
 scan_frequency: {{scan_frequency}}

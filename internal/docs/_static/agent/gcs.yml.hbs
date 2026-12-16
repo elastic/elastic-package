@@ -1,14 +1,14 @@
 {{#if project_id}}
-project_id: {{project_id}}
+project_id: {{escape_string project_id}}
 {{/if}}
 {{#if alternative_host}}
-alternative_host: {{alternative_host}}
+alternative_host: {{escape_string alternative_host}}
 {{/if}}
 {{#if service_account_key}}
-auth.credentials_json.account_key: {{service_account_key}}
+auth.credentials_json.account_key: {{escape_string service_account_key}}
 {{/if}}
 {{#if service_account_file}}
-auth.credentials_file.path: {{service_account_file}}
+auth.credentials_file.path: {{escape_string service_account_file}}
 {{/if}}
 {{#if number_of_workers}}
 max_workers: {{number_of_workers}}
@@ -37,7 +37,7 @@ timestamp_epoch: {{timestamp_epoch}}
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event
