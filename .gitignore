@@ -38,4 +38,8 @@ new_package
 # default output directory for dump commands
 package-dump
 
-.cursor/
+.cursor/*
+!.cursor/skills
+
+# Reports written by the review-pr agent skill
+.agents/review-pr-output-*.md
