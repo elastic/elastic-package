@@ -7,7 +7,7 @@ require (
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/ProtonMail/gopenpgp/v2 v2.11.1
 	github.com/aymerick/raymond v2.0.2+incompatible
-	github.com/boumenot/gocover-cobertura v1.5.0
+	github.com/boumenot/gocover-cobertura v1.6.0
 	github.com/cbroglie/mustache v1.4.2
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.11
