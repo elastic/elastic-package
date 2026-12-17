@@ -31,7 +31,7 @@ Rules: [Downstream Compatibility](../../../../AGENTS.md#downstream-compatibility
 Rules: [Downstream Compatibility](../../../../AGENTS.md#downstream-compatibility), [Contribution Process](../../../../AGENTS.md#contribution-process), [Test Packages](../../../../AGENTS.md#test-packages).
 
 - [ ] New or stricter checks are gated on the spec or stack version, or the PR explains why packages that passed before should now fail.
-- [ ] The PR states downstream impact and suggests a `test integrations` run.
+- [ ] The PR states downstream impact and suggests a `test integrations` run when the CLI, validation (field validation, system test process, policy test comparisons), stack setup or test packages change.
 - [ ] A test package or unit test proves the behaviour; test results that must fail go in `false_positives/` with their `.expected_errors`.
 
 ## Stack and APIs

@@ -64,9 +64,12 @@ run elastic-package in their CI. CI here runs `stack up` from 7.14.2 to the late
   scripts and CI that use it: call it out as breaking in the PR description.
 - Changes to what `check`, `build`, `lint` or `test` accept or reject can fail packages that
   passed before. Gate them on the package spec version (as in `internal/fields/exceptionfields.go`)
-  or the stack version (as in `internal/packages/installer/factory.go`) where possible.
+  or the stack version (as in `internal/packages/installer/factory.go`) where possible, or put the
+  new behaviour behind an environment variable feature flag (as in
+  `internal/testrunner/runners/system/tester.go`) until it becomes the default.
 - State the downstream impact on integrations and package developers in the PR description
-  whenever the CLI, the validation result or the stack setup changes. For those changes, run the
+  whenever the CLI, the validation result (such as field validation, the system test process or
+  policy test comparisons) or the stack setup changes. For those changes, run the
   integrations suite with a `test integrations` comment on the PR (see
   [Testing with integrations repository](README.md#testing-with-integrations-repository)). The
   comment needs write access to the repository; other contributors ask a maintainer to post it.
@@ -84,7 +87,8 @@ Test packages live in `test/packages/`, grouped by how CI runs them:
 
 A change in how packages are built, checked or tested comes with a test package scenario: a new
 package, or a change to an existing one when that is the smallest change that proves the
-behaviour. Unit tests use these packages as fixtures (see [Tests](#tests)).
+behaviour. Unit tests use these packages as fixtures (see [Tests](#tests)). These changes also
+need a `test integrations` run on the PR (see [Downstream Compatibility](#downstream-compatibility)).
 
 ### Docs in Sync
 
@@ -100,7 +104,7 @@ Update the docs in the same PR when the change touches what they describe:
 There is no changelog file. Pull requests are squash-merged and GoReleaser lists the squash
 commit titles as the release notes. GitHub uses the PR title as that commit title (the commit
 title for single-commit PRs), so write it as one line that says what changed for the user, e.g.
-`feat(export): add export workflows command`.
+`Add export workflows command`.
 
 ### Safety for Agents
 

@@ -16,7 +16,7 @@ description: Draft an elastic-package pull request title and body that follow .g
 
 3. **Title:** the squash commit title becomes the release note
    ([Release Notes](../../../AGENTS.md#release-notes)). Write one line that says what changed
-   for the user, e.g. `feat(export): add export workflows command`.
+   for the user, e.g. `Add export workflows command`.
 
 4. **Related issues / PRs / other repos:**
    - Parse the user's request and recent commits (`git log --oneline main..HEAD`, plus
@@ -99,7 +99,7 @@ cd /path/to/package && elastic-package export workflows
 ## Proposed commit message
 
 ```
-feat(export): add export workflows command
+Add export workflows command
 
 Add elastic-package export workflows, which downloads workflows from
 Kibana and stores them as workflow assets of the current package, in
