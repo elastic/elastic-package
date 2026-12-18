@@ -154,6 +154,9 @@ package_registry:
 | 3 | `package_registry.base_url` in `~/.elastic-package/config.yml` |
 | 4 | `https://epr.elastic.co` (production fallback) |
 
+If the proxy target can't be reached, see
+[HOWTO: Use elastic-package in air-gapped environments](./air_gapped.md).
+
 For more details on profiles, see the
 [Elastic Package profiles section of the README](../../README.md#elastic-package-profiles).
 
@@ -165,3 +168,4 @@ For more details on profiles, see the
 | Override registry for `test` / `benchmark` / `status` | `package_registry.base_url` in `~/.elastic-package/config.yml` |
 | Override registry for `install` and stack commands | `stack.epr.base_url` in the active profile `config.yml` |
 | Override proxy target for the stack's registry container | `stack.epr.proxy_to` in the active profile `config.yml` |
+| Disable the proxy of the stack's registry container (air-gapped environments) | `stack.epr.proxy_mode: false` in the active profile `config.yml` |

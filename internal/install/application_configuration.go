@@ -120,11 +120,12 @@ func checkImageRefOverride(envVar, fallback string) string {
 func (s stack) ImageRefOverridesForVersion(version string) ImageRefs {
 	appConfigImageRefs := s.ImageRefOverrides[version]
 	return ImageRefs{
-		ElasticAgent:  checkImageRefOverride("ELASTIC_AGENT_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.ElasticAgent, "")),
-		Elasticsearch: checkImageRefOverride("ELASTICSEARCH_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.Elasticsearch, "")),
-		Kibana:        checkImageRefOverride("KIBANA_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.Kibana, "")),
-		Logstash:      checkImageRefOverride("LOGSTASH_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.Logstash, "")),
-		IsReady:       checkImageRefOverride("ISREADY_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.IsReady, "")),
+		ElasticAgent:    checkImageRefOverride("ELASTIC_AGENT_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.ElasticAgent, "")),
+		Elasticsearch:   checkImageRefOverride("ELASTICSEARCH_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.Elasticsearch, "")),
+		Kibana:          checkImageRefOverride("KIBANA_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.Kibana, "")),
+		Logstash:        checkImageRefOverride("LOGSTASH_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.Logstash, "")),
+		IsReady:         checkImageRefOverride("ISREADY_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.IsReady, "")),
+		PackageRegistry: checkImageRefOverride("PACKAGE_REGISTRY_IMAGE_REF_OVERRIDE", stringOrDefault(appConfigImageRefs.PackageRegistry, "")),
 	}
 }
 
@@ -135,6 +136,8 @@ type ImageRefs struct {
 	Kibana        string `yaml:"kibana"`
 	Logstash      string `yaml:"logstash"`
 	IsReady       string `yaml:"is_ready"`
+	// PackageRegistry is the base image of the package registry of the stack.
+	PackageRegistry string `yaml:"package-registry"`
 }
 
 // AsEnv method returns key=value representation of image refs.
@@ -157,6 +160,15 @@ func (ac *ApplicationConfiguration) StackImageRefs() ImageRefs {
 	refs.Logstash = stringOrDefault(refs.Logstash, fmt.Sprintf("%s:%s", logstashImageName, ac.stackVersion))
 	refs.IsReady = stringOrDefault(refs.IsReady, isReadyImageName)
 	return refs
+}
+
+// PackageRegistryImageRef returns the base image override of the package registry
+// for the stack version, or an empty string.
+func (ac *ApplicationConfiguration) PackageRegistryImageRef(stackVersion string) string {
+	if ac == nil {
+		return checkImageRefOverride("PACKAGE_REGISTRY_IMAGE_REF_OVERRIDE", "")
+	}
+	return ac.c.Stack.ImageRefOverridesForVersion(stackVersion).PackageRegistry
 }
 
 // CurrentProfile returns the current profile, or the default one if not set.

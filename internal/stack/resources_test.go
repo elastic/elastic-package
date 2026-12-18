@@ -406,3 +406,74 @@ func TestFileContentAppender(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyResourcesPackageRegistryProxyMode(t *testing.T) {
+	cases := []struct {
+		name        string
+		profileData string
+		expected    string
+	}{
+		{name: "default", expected: "ENV EPR_FEATURE_PROXY_MODE=true"},
+		{name: "disabled", profileData: "stack.epr.proxy_mode: false\n", expected: "ENV EPR_FEATURE_PROXY_MODE=false"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			const profileName = "proxy_mode"
+
+			elasticPackagePath := t.TempDir()
+			profilesPath := filepath.Join(elasticPackagePath, "profiles")
+			t.Setenv("ELASTIC_PACKAGE_DATA_HOME", elasticPackagePath)
+
+			require.NoError(t, profile.CreateProfile(profile.Options{ProfilesDirPath: profilesPath, Name: profileName}))
+			if tc.profileData != "" {
+				configPath := filepath.Join(profilesPath, profileName, profile.PackageProfileConfigFile)
+				require.NoError(t, os.WriteFile(configPath, []byte(tc.profileData), 0644))
+			}
+			p, err := profile.LoadProfile(profileName)
+			require.NoError(t, err)
+
+			config, err := install.Configuration()
+			require.NoError(t, err)
+			require.NoError(t, applyResources(p, config, "9.5.6", "9.5.6"))
+
+			d, err := os.ReadFile(p.Path(ProfileStackPath, DockerfilePackageRegistryFile))
+			require.NoError(t, err)
+			assert.Contains(t, string(d), tc.expected)
+		})
+	}
+}
+
+func TestApplyResourcesPackageRegistryBaseImage(t *testing.T) {
+	cases := []struct {
+		name     string
+		envValue string
+		expected string
+	}{
+		{name: "default", expected: "FROM " + PackageRegistryBaseImage},
+		{name: "override", envValue: "mirror.example/package-registry/package-registry:v1.41.2", expected: "FROM mirror.example/package-registry/package-registry:v1.41.2"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			const profileName = "registry_image"
+
+			elasticPackagePath := t.TempDir()
+			profilesPath := filepath.Join(elasticPackagePath, "profiles")
+			t.Setenv("ELASTIC_PACKAGE_DATA_HOME", elasticPackagePath)
+			t.Setenv("PACKAGE_REGISTRY_IMAGE_REF_OVERRIDE", tc.envValue)
+
+			require.NoError(t, profile.CreateProfile(profile.Options{ProfilesDirPath: profilesPath, Name: profileName}))
+			p, err := profile.LoadProfile(profileName)
+			require.NoError(t, err)
+
+			config, err := install.Configuration()
+			require.NoError(t, err)
+			require.NoError(t, applyResources(p, config, "9.5.6", "9.5.6"))
+
+			d, err := os.ReadFile(p.Path(ProfileStackPath, DockerfilePackageRegistryFile))
+			require.NoError(t, err)
+			assert.Contains(t, string(d), tc.expected)
+		})
+	}
+}
