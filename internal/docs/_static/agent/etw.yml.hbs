@@ -1,37 +1,37 @@
 condition: ${host.platform} == 'windows'
 
 {{#if provider_name}}
-provider.name: {{provider_name}}
+provider.name: {{escape_string provider_name}}
 {{/if}}
 {{#if provider_guid}}
-provider.guid: {{provider_guid}}
+provider.guid: {{escape_string provider_guid}}
 {{/if}}
 {{#if session_name}}
-session_name: {{session_name}}
+session_name: {{escape_string session_name}}
 {{/if}}
 {{#if trace_level}}
 trace_level: {{trace_level}}
 {{/if}}
 {{#if logfile}}
-file: {{logfile}}
+file: {{escape_string logfile}}
 {{/if}}
 {{#if session}}
-session: {{session}}
+session: {{escape_string session}}
 {{/if}}
 {{#if match_any_keyword}}
-match_any_keyword: "{{match_any_keyword}}"
+match_any_keyword: {{escape_string match_any_keyword}}
 {{/if}}
 {{#if match_all_keyword}}
-match_all_keyword: "{{match_all_keyword}}"
+match_all_keyword: {{escape_string match_all_keyword}}
 {{/if}}
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{/if}}
 {{#if pipeline}}
-pipeline: {{pipeline}}
+pipeline: {{escape_string pipeline}}
 {{/if}}
 {{#if custom}}
 {{custom}}

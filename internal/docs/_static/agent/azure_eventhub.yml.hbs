@@ -1,23 +1,23 @@
 {{#if eventhub}}
-eventhub: {{eventhub}}
+eventhub: {{escape_string eventhub}}
 {{/if}}
 {{#if consumer_group}}
-consumer_group: {{consumer_group}}
+consumer_group: {{escape_string consumer_group}}
 {{/if}}
 {{#if connection_string}}
-connection_string: {{connection_string}}
+connection_string: {{escape_string connection_string}}
 {{/if}}
 {{#if storage_account}}
-storage_account: {{storage_account}}
+storage_account: {{escape_string storage_account}}
 {{/if}}
 {{#if storage_account_key}}
-storage_account_key: {{storage_account_key}}
+storage_account_key: {{escape_string storage_account_key}}
 {{/if}}
 {{#if storage_account_container}}
-storage_account_container: {{storage_account_container}}
+storage_account_container: {{escape_string storage_account_container}}
 {{/if}}
 {{#if resource_manager_endpoint}}
-resource_manager_endpoint: {{resource_manager_endpoint}}
+resource_manager_endpoint: {{escape_string resource_manager_endpoint}}
 {{/if}}
 sanitize_options:
 {{#if sanitize_newlines}}
@@ -30,7 +30,7 @@ sanitize_options:
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event

@@ -1,6 +1,6 @@
 {[if eq .Manifest.Type "logs"]}paths:
 {{ "{{#each paths as |path i|}}" }}
-  - {{ "{{path}}" }}
+  - {{ "{{escape_string path}}" }}
 {{ "{{/each}}" }}
 exclude_files: [".gz$"]
 processors:
@@ -8,7 +8,7 @@ processors:
 {[else]}metricsets: ["sample_metricset"]
 hosts:
 {{ "{{#each hosts}}" }}
-  - {{ "{{this}}" }}
+  - {{ "{{escape_string this}}" }}
 {{ "{{/each}}" }}
 period: {{ "{{period}}" }}
 {[end]}

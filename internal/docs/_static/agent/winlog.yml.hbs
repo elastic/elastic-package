@@ -1,18 +1,18 @@
 condition: ${host.platform} == 'windows'
 data_stream:
 dataset: {{data_stream.dataset}}
-name: {{channel}}
+name: {{escape_string channel}}
 {{#if xml_query}}
-xml_query: {{xml_query}}
+xml_query: {{escape_string xml_query}}
 {{else}}
 {{#if providers}}
 provider:
 {{#each providers as |p|}}
-- {{p}}
+- {{escape_string p}}
 {{/each}}
 {{/if}}
 {{#if event_id}}
-event_id: {{event_id}}
+event_id: {{escape_string event_id}}
 {{/if}}
 {{#if ignore_older}}
 ignore_older: {{ignore_older}}
@@ -27,7 +27,7 @@ language: {{language}}
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event
@@ -42,6 +42,6 @@ tags:
 include_xml: true
 {{/if}}
 {{#if pipeline}}
-pipeline: {{pipeline}}
+pipeline: {{escape_string pipeline}}
 {{/if}}
 {{custom}}
