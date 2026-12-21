@@ -1,0 +1,6 @@
+format_version: 3.6.0
+name: comment_after_name # inline comment on the name
+# This comment belongs to the title, so group must be added above it.
+title: Comment after name
+version: 0.1.0
+type: input
