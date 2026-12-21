@@ -85,7 +85,7 @@ test-stack-command-86:
 	./scripts/test-stack-command.sh 8.6.2
 
 test-stack-command-8x:
-	./scripts/test-stack-command.sh 8.19.27-c095742f-SNAPSHOT
+	./scripts/test-stack-command.sh 8.19.27-00da4cf4-SNAPSHOT
 
 test-stack-command-9x:
 	./scripts/test-stack-command.sh 9.7.0-902d81a6-SNAPSHOT
