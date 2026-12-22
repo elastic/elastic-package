@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -31,12 +32,21 @@ func setupLintCommand() *cobraext.Command {
 		Long:  lintLongDescription,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			err := cobraext.ComposeCommandActions(cmd, args,
-				lintCommandAction,
-				validateSourceCommandAction,
-				validateGroupCommandAction,
-				validateTLSHelperIndentAction,
-			)
+			groupRoot, isGroup, err := workDirGroupRoot()
+			if err != nil {
+				return err
+			}
+			if isGroup {
+				// A group directory is not a package: only the group is linted.
+				err = lintGroup(cmd, groupRoot)
+			} else {
+				err = cobraext.ComposeCommandActions(cmd, args,
+					lintCommandAction,
+					validateSourceCommandAction,
+					validateGroupCommandAction,
+					validateTLSHelperIndentAction,
+				)
+			}
 			if err != nil {
 				return err
 			}
@@ -122,9 +132,27 @@ func validateGroupCommandAction(cmd *cobra.Command, args []string) error {
 	if !found {
 		return nil
 	}
+	return lintGroup(cmd, groupRoot)
+}
+
+func lintGroup(cmd *cobra.Command, groupRoot string) error {
 	cmd.Printf("Lint the package group (path: %s)\n", groupRoot)
 	if err := validation.ValidateGroupFromPath(groupRoot); err != nil {
 		return fmt.Errorf("linting package group failed: %w", err)
 	}
 	return nil
+}
+
+// workDirGroupRoot returns the working directory, and whether it is the root of
+// a group of packages. Subdirectories of a group are not group roots.
+func workDirGroupRoot() (string, bool, error) {
+	workDir, err := os.Getwd()
+	if err != nil {
+		return "", false, fmt.Errorf("locating working directory failed: %w", err)
+	}
+	isGroup, err := packages.IsGroupDirectory(workDir)
+	if err != nil {
+		return "", false, fmt.Errorf("checking group directory failed: %w", err)
+	}
+	return workDir, isGroup, nil
 }
