@@ -20,7 +20,7 @@ func TestValidateGroupFromPath(t *testing.T) {
 	}{
 		{
 			name:      "valid group",
-			groupRoot: filepath.Join("..", "..", "test", "packages", "groups", "nginx"),
+			groupRoot: filepath.Join("..", "..", "test", "packages", "groups", "nginx_grouped"),
 		},
 		{
 			name:          "group name not matching the pattern",

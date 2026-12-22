@@ -35,8 +35,8 @@ func TestSetManifestGroup(t *testing.T) {
 	}{
 		{
 			title:    "integration without group",
-			manifest: "../../test/packages/groups/nginx/nginx/manifest.yml",
-			group:    "nginx",
+			manifest: "../../test/packages/groups/nginx_grouped/nginx_grouped/manifest.yml",
+			group:    "nginx_grouped",
 		},
 		{
 			title:    "name is not the first key and the file has comments",
@@ -63,10 +63,10 @@ func TestSetManifestGroup(t *testing.T) {
 	}
 
 	t.Run("same group is left unchanged", func(t *testing.T) {
-		manifest, err := os.ReadFile("../../test/packages/groups/nginx/nginx_otel/manifest.yml")
+		manifest, err := os.ReadFile("../../test/packages/groups/nginx_grouped/nginx_grouped_otel/manifest.yml")
 		require.NoError(t, err)
 
-		result, err := setManifestGroup(manifest, "nginx")
+		result, err := setManifestGroup(manifest, "nginx_grouped")
 		require.NoError(t, err)
 		assert.Equal(t, string(manifest), string(result))
 	})
@@ -145,9 +145,9 @@ func TestCopyGroupFiles(t *testing.T) {
 	}{
 		{
 			title:    "group with icon",
-			groupDir: "../../test/packages/groups/nginx",
-			member:   "nginx",
-			copied:   []string{"group.yml", "img/group_nginx.svg"},
+			groupDir: "../../test/packages/groups/nginx_grouped",
+			member:   "nginx_grouped",
+			copied:   []string{"group.yml", "img/group_nginx_grouped.svg"},
 		},
 		{
 			title:    "group without icons",
@@ -262,11 +262,11 @@ func buildFromRepository(t *testing.T, packageRoot string) (string, error) {
 }
 
 func TestBuildPackageGroups(t *testing.T) {
-	const groupDir = "../../test/packages/groups/nginx"
+	const groupDir = "../../test/packages/groups/nginx_grouped"
 
 	assertGroupFiles := func(t *testing.T, buildPackageRoot string) {
 		t.Helper()
-		for _, name := range []string{"group.yml", "img/group_nginx.svg"} {
+		for _, name := range []string{"group.yml", "img/group_nginx_grouped.svg"} {
 			expected, err := os.ReadFile(filepath.Join(groupDir, name))
 			require.NoError(t, err)
 			built, err := os.ReadFile(filepath.Join(buildPackageRoot, name))
@@ -276,7 +276,7 @@ func TestBuildPackageGroups(t *testing.T) {
 	}
 
 	t.Run("member without group in its manifest", func(t *testing.T) {
-		packageRoot := filepath.Join(groupDir, "nginx")
+		packageRoot := filepath.Join(groupDir, "nginx_grouped")
 		buildPackageRoot, err := buildFromRepository(t, packageRoot)
 		require.NoError(t, err)
 
@@ -284,12 +284,12 @@ func TestBuildPackageGroups(t *testing.T) {
 		require.NoError(t, err)
 		built, err := os.ReadFile(filepath.Join(buildPackageRoot, "manifest.yml"))
 		require.NoError(t, err)
-		assert.Equal(t, string(insertAfterLine(t, source, "name: ", "group: nginx")), string(built))
+		assert.Equal(t, string(insertAfterLine(t, source, "name: ", "group: nginx_grouped")), string(built))
 		assertGroupFiles(t, buildPackageRoot)
 	})
 
 	t.Run("member with the same group in its manifest", func(t *testing.T) {
-		packageRoot := filepath.Join(groupDir, "nginx_otel")
+		packageRoot := filepath.Join(groupDir, "nginx_grouped_otel")
 		buildPackageRoot, err := buildFromRepository(t, packageRoot)
 		require.NoError(t, err)
 

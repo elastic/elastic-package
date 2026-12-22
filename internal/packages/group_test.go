@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const groupFixture = "../../test/packages/groups/nginx"
+const groupFixture = "../../test/packages/groups/nginx_grouped"
 
 func absPath(t *testing.T, path string) string {
 	t.Helper()
@@ -41,12 +41,12 @@ func TestFindParentGroup(t *testing.T) {
 	}{
 		{
 			title:       "integration member",
-			packageRoot: filepath.Join(groupFixture, "nginx"),
+			packageRoot: filepath.Join(groupFixture, "nginx_grouped"),
 			groupRoot:   groupFixture,
 		},
 		{
 			title:       "input member",
-			packageRoot: filepath.Join(groupFixture, "nginx_otel"),
+			packageRoot: filepath.Join(groupFixture, "nginx_grouped_otel"),
 			groupRoot:   groupFixture,
 		},
 		{
@@ -55,7 +55,7 @@ func TestFindParentGroup(t *testing.T) {
 		},
 		{
 			title:       "only the direct parent is checked",
-			packageRoot: filepath.Join(groupFixture, "nginx", "data_stream", "access"),
+			packageRoot: filepath.Join(groupFixture, "nginx_grouped", "data_stream", "access"),
 		},
 	}
 
@@ -102,13 +102,13 @@ func TestFindPackageRootFromGroups(t *testing.T) {
 	}{
 		{
 			title:       "member root",
-			fromDir:     filepath.Join(groupFixture, "nginx"),
-			packageRoot: filepath.Join(groupFixture, "nginx"),
+			fromDir:     filepath.Join(groupFixture, "nginx_grouped"),
+			packageRoot: filepath.Join(groupFixture, "nginx_grouped"),
 		},
 		{
 			title:       "member subdirectory",
-			fromDir:     filepath.Join(groupFixture, "nginx", "data_stream", "access"),
-			packageRoot: filepath.Join(groupFixture, "nginx"),
+			fromDir:     filepath.Join(groupFixture, "nginx_grouped", "data_stream", "access"),
+			packageRoot: filepath.Join(groupFixture, "nginx_grouped"),
 		},
 		{
 			title:       "flat package subdirectory",
@@ -144,7 +144,7 @@ func TestIsGroupDirectory(t *testing.T) {
 		},
 		{
 			title:    "group member",
-			dir:      filepath.Join(groupFixture, "nginx"),
+			dir:      filepath.Join(groupFixture, "nginx_grouped"),
 			expected: false,
 		},
 		{

@@ -1,0 +1,7 @@
+title: Nginx
+description: Collect logs and metrics from Nginx servers.
+icons:
+  - src: /img/group_nginx_grouped.svg
+    title: Nginx group logo
+    size: 32x32
+    type: image/svg+xml
