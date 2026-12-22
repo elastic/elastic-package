@@ -6,7 +6,10 @@ package builder
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -110,5 +113,144 @@ func TestSetManifestGroup(t *testing.T) {
 	t.Run("manifest that is not a mapping fails", func(t *testing.T) {
 		_, err := setManifestGroup([]byte("- name\n- title\n"), "some_group")
 		require.Error(t, err)
+	})
+}
+
+// copyMemberToBuildDir copies the member package directory into a temporary
+// directory standing for its built package, and returns that directory.
+func copyMemberToBuildDir(t *testing.T, memberDir string) string {
+	t.Helper()
+	buildDir := filepath.Join(t.TempDir(), "build")
+	require.NoError(t, os.CopyFS(buildDir, os.DirFS(memberDir)))
+	return buildDir
+}
+
+// skipIfNotSymlink skips the test when path is not checked out as a symlink,
+// as happens with git on Windows without core.symlinks.
+func skipIfNotSymlink(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	require.NoError(t, err)
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Skipf("%s is not checked out as a symlink", path)
+	}
+}
+
+func openRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { root.Close() })
+	return root
+}
+
+func TestCopyGroupFiles(t *testing.T) {
+	cases := []struct {
+		title    string
+		groupDir string
+		member   string
+		copied   []string
+		symlink  string
+	}{
+		{
+			title:    "group with icon",
+			groupDir: "../../test/packages/groups/nginx",
+			member:   "nginx",
+			copied:   []string{"group.yml", "img/group_nginx.svg"},
+		},
+		{
+			title:    "group without icons",
+			groupDir: "testdata/groups/no_icons",
+			member:   "member",
+			copied:   []string{"group.yml"},
+		},
+		{
+			title:    "icon is a symlink inside the group",
+			groupDir: "testdata/groups/inner_symlink",
+			member:   "member",
+			copied:   []string{"group.yml", "img/group_logo.svg"},
+			symlink:  "img/group_logo.svg",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.title, func(t *testing.T) {
+			if c.symlink != "" {
+				skipIfNotSymlink(t, filepath.Join(c.groupDir, c.symlink))
+			}
+			buildDir := copyMemberToBuildDir(t, filepath.Join(c.groupDir, c.member))
+
+			err := copyGroupFiles(openRoot(t, c.groupDir), openRoot(t, buildDir))
+			require.NoError(t, err)
+
+			for _, name := range c.copied {
+				expected, err := os.ReadFile(filepath.Join(c.groupDir, name))
+				require.NoError(t, err)
+
+				info, err := os.Lstat(filepath.Join(buildDir, name))
+				require.NoError(t, err)
+				assert.True(t, info.Mode().IsRegular(), "%s must be copied as a regular file", name)
+
+				copied, err := os.ReadFile(filepath.Join(buildDir, name))
+				require.NoError(t, err)
+				assert.Equal(t, string(expected), string(copied), name)
+			}
+		})
+	}
+
+	failures := []struct {
+		title       string
+		groupDir    string
+		errContains []string
+		notExist    bool
+		symlink     string
+	}{
+		{
+			title:       "icon already exists in the package, even if identical",
+			groupDir:    "testdata/groups/icon_collision",
+			errContains: []string{`"/img/logo_member.svg"`, "already exists"},
+		},
+		{
+			title:       "missing icon",
+			groupDir:    "testdata/groups/missing_icon",
+			errContains: []string{`"/img/missing.svg"`},
+			notExist:    true,
+		},
+		{
+			title:       "icon path escaping the group",
+			groupDir:    "testdata/groups/escaping_path",
+			errContains: []string{`"/img/../../outside.svg"`, "path escapes from parent"},
+		},
+		{
+			title:       "icon symlink escaping the group",
+			groupDir:    "testdata/groups/escaping_symlink",
+			errContains: []string{`"/img/group_logo.svg"`, "path escapes from parent"},
+			symlink:     "img/group_logo.svg",
+		},
+	}
+	for _, c := range failures {
+		t.Run(c.title, func(t *testing.T) {
+			if c.symlink != "" {
+				skipIfNotSymlink(t, filepath.Join(c.groupDir, c.symlink))
+			}
+			buildDir := copyMemberToBuildDir(t, filepath.Join(c.groupDir, "member"))
+
+			err := copyGroupFiles(openRoot(t, c.groupDir), openRoot(t, buildDir))
+			require.Error(t, err)
+			for _, s := range c.errContains {
+				assert.Contains(t, err.Error(), s)
+			}
+			assert.Equal(t, c.notExist, errors.Is(err, fs.ErrNotExist))
+		})
+	}
+
+	t.Run("group definition already exists in the package", func(t *testing.T) {
+		groupDir := "testdata/groups/no_icons"
+		buildDir := copyMemberToBuildDir(t, filepath.Join(groupDir, "member"))
+		require.NoError(t, os.WriteFile(filepath.Join(buildDir, "group.yml"), []byte("title: Other\n"), 0o644))
+
+		err := copyGroupFiles(openRoot(t, groupDir), openRoot(t, buildDir))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `"group.yml"`)
+		assert.Contains(t, err.Error(), "already exists")
 	})
 }

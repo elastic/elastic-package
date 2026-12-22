@@ -8,9 +8,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
+	"github.com/elastic/elastic-package/internal/packages"
 	"github.com/elastic/elastic-package/internal/yamledit"
 )
 
@@ -67,4 +73,63 @@ func setManifestGroup(manifest []byte, group string) ([]byte, error) {
 		return nil, fmt.Errorf("writing package manifest failed: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// copyGroupFiles copies the group definition file and the icons it declares
+// from groupRoot into buildRoot, at the same paths. Files are read through
+// groupRoot, so paths and symlinks resolving outside the group fail. A file
+// that already exists in buildRoot is an error, even if it is identical.
+func copyGroupFiles(groupRoot, buildRoot *os.Root) error {
+	definition, err := groupRoot.ReadFile(packages.GroupDefinitionFile)
+	if err != nil {
+		return fmt.Errorf("reading %q failed: %w", packages.GroupDefinitionFile, err)
+	}
+	var group struct {
+		Icons []struct {
+			Src string `yaml:"src"`
+		} `yaml:"icons"`
+	}
+	if err := yaml.Unmarshal(definition, &group); err != nil {
+		return fmt.Errorf("parsing %q failed: %w", packages.GroupDefinitionFile, err)
+	}
+
+	if err := writeNewFile(buildRoot, packages.GroupDefinitionFile, definition); err != nil {
+		return fmt.Errorf("copying %q failed: %w", packages.GroupDefinitionFile, err)
+	}
+	for _, icon := range group.Icons {
+		if icon.Src == "" {
+			return fmt.Errorf("group icon in %q has no src", packages.GroupDefinitionFile)
+		}
+		name := filepath.FromSlash(strings.TrimPrefix(icon.Src, "/"))
+		content, err := groupRoot.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("copying group icon %q failed: %w", icon.Src, err)
+		}
+		if err := writeNewFile(buildRoot, name, content); err != nil {
+			return fmt.Errorf("copying group icon %q failed: %w", icon.Src, err)
+		}
+	}
+	return nil
+}
+
+// writeNewFile writes content to name in root, creating its parent
+// directories. It fails if name already exists.
+func writeNewFile(root *os.Root, name string, content []byte) error {
+	if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return fmt.Errorf("creating directory failed: %w", err)
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("file %q already exists in the package, group files must not overwrite package files (rename the group file)", filepath.ToSlash(name))
+	}
+	if err != nil {
+		return err
+	}
+	// Close is not deferred: its error can report a failed write and must be
+	// returned, not dropped.
+	if _, err := f.Write(content); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
