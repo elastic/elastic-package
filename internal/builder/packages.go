@@ -262,6 +262,14 @@ func BuildPackage(options BuildOptions) (string, error) {
 		}
 	}
 
+	// Run after every step that writes files into the built package, so the
+	// group files can't overwrite them and the group field is not rewritten.
+	logger.Debug("Include package group if any")
+	err = includeGroup(options.RepositoryRoot, options.PackageRoot, buildPackageRoot)
+	if err != nil {
+		return "", err
+	}
+
 	if options.CreateZip {
 		return buildZippedPackage(options, buildPackageRoot)
 	}

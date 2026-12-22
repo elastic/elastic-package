@@ -21,6 +21,59 @@ import (
 	"github.com/elastic/elastic-package/internal/yamledit"
 )
 
+// includeGroup adds the group of the package at packageRoot to its built
+// package at buildPackageRoot: it sets the group field of the built manifest
+// to the name of the group directory, and copies the group definition file and
+// its icons. The group directory is read through a root opened on it inside
+// repositoryRoot. Packages that are not in a group are left unchanged.
+func includeGroup(repositoryRoot *os.Root, packageRoot, buildPackageRoot string) error {
+	groupDir, found, err := packages.FindParentGroup(packageRoot)
+	if err != nil {
+		return fmt.Errorf("looking for the package group failed: %w", err)
+	}
+	if !found {
+		return nil
+	}
+	if err := includeGroupFrom(repositoryRoot, groupDir, buildPackageRoot); err != nil {
+		return fmt.Errorf("including group (path: %s) failed: %w", groupDir, err)
+	}
+	return nil
+}
+
+func includeGroupFrom(repositoryRoot *os.Root, groupDir, buildPackageRoot string) error {
+	relGroupDir, err := filepath.Rel(repositoryRoot.Name(), groupDir)
+	if err != nil {
+		return fmt.Errorf("group directory is not in the repository: %w", err)
+	}
+	groupRoot, err := repositoryRoot.OpenRoot(relGroupDir)
+	if err != nil {
+		return fmt.Errorf("opening group directory failed: %w", err)
+	}
+	defer groupRoot.Close()
+
+	buildRoot, err := os.OpenRoot(buildPackageRoot)
+	if err != nil {
+		return fmt.Errorf("opening built package failed: %w", err)
+	}
+	defer buildRoot.Close()
+
+	manifest, err := buildRoot.ReadFile(packages.PackageManifestFile)
+	if err != nil {
+		return fmt.Errorf("reading built package manifest failed: %w", err)
+	}
+	updated, err := setManifestGroup(manifest, filepath.Base(groupDir))
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(updated, manifest) {
+		if err := buildRoot.WriteFile(packages.PackageManifestFile, updated, 0o644); err != nil {
+			return fmt.Errorf("writing built package manifest failed: %w", err)
+		}
+	}
+
+	return copyGroupFiles(groupRoot, buildRoot)
+}
+
 // setManifestGroup returns the package manifest with its group field set to
 // group, added right after the name field. A manifest that already sets the
 // same group is returned unchanged, and one that sets a different group is an

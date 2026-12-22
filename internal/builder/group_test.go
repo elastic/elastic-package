@@ -235,3 +235,92 @@ func TestCopyGroupFiles(t *testing.T) {
 		assert.Contains(t, err.Error(), "already exists")
 	})
 }
+
+// buildFromRepository builds the package at packageRoot, a path relative to
+// this directory, with the repository as root and validation enabled. The
+// build directory is a temporary one under the repository's build directory:
+// linked files are written through the repository root, so it must be inside
+// the repository.
+func buildFromRepository(t *testing.T, packageRoot string) (string, error) {
+	t.Helper()
+	repositoryRoot, err := filepath.Abs("../..")
+	require.NoError(t, err)
+	packageRoot, err = filepath.Abs(packageRoot)
+	require.NoError(t, err)
+
+	repositoryBuildDir := filepath.Join(repositoryRoot, "build")
+	require.NoError(t, os.MkdirAll(repositoryBuildDir, 0o755))
+	buildDir, err := os.MkdirTemp(repositoryBuildDir, "test-build-groups-")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(buildDir) })
+
+	return BuildPackage(BuildOptions{
+		PackageRoot:    packageRoot,
+		BuildDir:       buildDir,
+		RepositoryRoot: openRoot(t, repositoryRoot),
+	})
+}
+
+func TestBuildPackageGroups(t *testing.T) {
+	const groupDir = "../../test/packages/groups/nginx"
+
+	assertGroupFiles := func(t *testing.T, buildPackageRoot string) {
+		t.Helper()
+		for _, name := range []string{"group.yml", "img/group_nginx.svg"} {
+			expected, err := os.ReadFile(filepath.Join(groupDir, name))
+			require.NoError(t, err)
+			built, err := os.ReadFile(filepath.Join(buildPackageRoot, name))
+			require.NoError(t, err)
+			assert.Equal(t, string(expected), string(built), name)
+		}
+	}
+
+	t.Run("member without group in its manifest", func(t *testing.T) {
+		packageRoot := filepath.Join(groupDir, "nginx")
+		buildPackageRoot, err := buildFromRepository(t, packageRoot)
+		require.NoError(t, err)
+
+		source, err := os.ReadFile(filepath.Join(packageRoot, "manifest.yml"))
+		require.NoError(t, err)
+		built, err := os.ReadFile(filepath.Join(buildPackageRoot, "manifest.yml"))
+		require.NoError(t, err)
+		assert.Equal(t, string(insertAfterLine(t, source, "name: ", "group: nginx")), string(built))
+		assertGroupFiles(t, buildPackageRoot)
+	})
+
+	t.Run("member with the same group in its manifest", func(t *testing.T) {
+		packageRoot := filepath.Join(groupDir, "nginx_otel")
+		buildPackageRoot, err := buildFromRepository(t, packageRoot)
+		require.NoError(t, err)
+
+		source, err := os.ReadFile(filepath.Join(packageRoot, "manifest.yml"))
+		require.NoError(t, err)
+		built, err := os.ReadFile(filepath.Join(buildPackageRoot, "manifest.yml"))
+		require.NoError(t, err)
+		assert.Equal(t, string(source), string(built))
+		assertGroupFiles(t, buildPackageRoot)
+	})
+
+	t.Run("package outside a group is built as before", func(t *testing.T) {
+		packageRoot := "../../test/packages/parallel/nginx"
+		buildPackageRoot, err := buildFromRepository(t, packageRoot)
+		require.NoError(t, err)
+
+		source, err := os.ReadFile(filepath.Join(packageRoot, "manifest.yml"))
+		require.NoError(t, err)
+		built, err := os.ReadFile(filepath.Join(buildPackageRoot, "manifest.yml"))
+		require.NoError(t, err)
+		assert.Equal(t, string(source), string(built))
+		assert.NoFileExists(t, filepath.Join(buildPackageRoot, "group.yml"))
+	})
+
+	t.Run("member with a different group fails", func(t *testing.T) {
+		conflictingGroupDir, err := filepath.Abs("testdata/groups/conflicting_group")
+		require.NoError(t, err)
+
+		_, err = buildFromRepository(t, filepath.Join(conflictingGroupDir, "member"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), conflictingGroupDir)
+		assert.Contains(t, err.Error(), `"other"`)
+	})
+}
