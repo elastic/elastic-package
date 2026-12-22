@@ -119,7 +119,19 @@ logsdb_columnar: true
 		cfg, err := newConfig(configPath, servicedeployer.ServiceInfo{}, "")
 		require.NoError(t, err)
 		require.NotNil(t, cfg)
-		assert.True(t, cfg.LogsDBColumnar)
+		require.NotNil(t, cfg.LogsDBColumnar)
+		assert.True(t, *cfg.LogsDBColumnar)
+
+		require.NoError(t, os.WriteFile(configPath, []byte("input: log\nlogsdb_columnar: false\n"), 0644))
+		cfg, err = newConfig(configPath, servicedeployer.ServiceInfo{}, "")
+		require.NoError(t, err)
+		require.NotNil(t, cfg.LogsDBColumnar)
+		assert.False(t, *cfg.LogsDBColumnar)
+
+		require.NoError(t, os.WriteFile(configPath, []byte("input: log\n"), 0644))
+		cfg, err = newConfig(configPath, servicedeployer.ServiceInfo{}, "")
+		require.NoError(t, err)
+		assert.Nil(t, cfg.LogsDBColumnar)
 	})
 
 	t.Run("missing config file returns error", func(t *testing.T) {

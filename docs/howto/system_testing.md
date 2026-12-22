@@ -535,7 +535,7 @@ for system tests.
 | deployer | string|  | Name of the service deployer to setup for this system test. Available values: docker, tf or k8s. |
 | ignore_service_error | boolean | no | If `true`, it will ignore any failures in the deployed test services. Defaults to `false`. |
 | input | string | yes | Input type to test (e.g. logfile, httpjson, etc). Defaults to the input used by the first stream in the data stream manifest. |
-| logsdb_columnar | boolean |  | If `true`, the `logsdb_columnar` index mode of the package is turned on during the test. See [System testing with the LogsDB columnar index mode](#system-testing-with-the-logsdb-columnar-index-mode). Defaults to `false`. |
+| logsdb_columnar | boolean |  | Set `true` to enable `logsdb_columnar` or `false` to disable it. Omit to inherit the installation choice. See [System testing with the LogsDB columnar index mode](#system-testing-with-the-logsdb-columnar-index-mode). |
 | numeric_keyword_fields | []string |  | List of fields to ignore during validation that are mapped as `keyword` in Elasticsearch, but their JSON data type is a number. |
 | policy_template | string |  | Name of policy template associated with the data stream and input. Required when multiple policy templates include the input being tested. |
 | service | string |  | Name of the service, as defined in the `docker-compose.yml` file, to setup for the test. Defaults to the name of the package in its `manifest.yml` (previous versions used the name of the package folder). |
@@ -997,10 +997,13 @@ A sample workflow would look like:
 
 ### System testing with the LogsDB columnar index mode
 
+Use a build of `elastic-package` with `elasticsearch.logsdb_columnar` support (`package-spec` v3.7.3+) and a stack with Fleet's
+**Columnar index mode** switch. The switch applies to the whole installation. Every logs stream
+without a fixed `index_mode` must be ready before Fleet can enable it.
+
 Packages declare whether their logs data streams are ready for the `logsdb_columnar` index mode with
-`elasticsearch.logsdb_columnar` in their manifests. When the package declares `opt_in`, Fleet keeps the data
-streams on LogsDB until the user turns the mode on. To run a test with the mode on, set `logsdb_columnar: true`
-in its configuration:
+`elasticsearch.logsdb_columnar` in their manifests (`opt_in` or `default`). To test both index modes explicitly,
+use two configurations setting `logsdb_columnar: false` and `logsdb_columnar: true`:
 
 ```yaml
 # data_stream/<data stream name>/_dev/test/system/test-columnar-config.yml
@@ -1008,12 +1011,16 @@ logsdb_columnar: true
 vars: ~
 ```
 
-Before adding the package policy, `elastic-package` turns on the `logsdb_columnar` index mode of the package
-installation through the Fleet API, and turns it off again when tearing down the test. Once the data is
-ingested, it checks that the backing indices of the logs data streams use the `logsdb_columnar` index mode.
+Before adding the package policy, `elastic-package` requests the selected mode through the Fleet API, and
+restores the previous Boolean choice when tearing down the test (including across `--setup` and `--tear-down`).
+If an upgrade left a saved opt-in that Fleet no longer allows, an explicit `false` test stops
+before clearing it because teardown could not restore it. After ingestion, the runner checks
+the current write index for each eligible logs data stream (`logsdb_columnar` when `true`,
+or `logsdb` / `standard` when `false`); older backing generations may retain other modes. Omit `logsdb_columnar`
+to inherit the installation's current choice without checking or changing it.
 
-The mode applies to the whole package installation, so these tests never run in parallel with other tests.
-They require a Kibana version whose Fleet supports the `logsdb_columnar` index mode.
+Explicit `logsdb_columnar` settings modify the whole package installation, so those tests never run in parallel
+with other tests. They require a Kibana version whose Fleet supports the `logsdb_columnar` index mode.
 
 ### Re-attempting tests that fail during the setup phase
 

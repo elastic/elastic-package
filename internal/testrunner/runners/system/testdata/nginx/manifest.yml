@@ -1,0 +1,26 @@
+format_version: 3.4.0
+name: nginx
+title: Nginx
+version: 1.0.0
+type: integration
+description: Test staged columnar changes on an installed integration.
+conditions:
+  kibana:
+    version: "^9.4.0"
+  elastic:
+    subscription: basic
+elasticsearch:
+  logsdb_columnar: opt_in
+policy_templates:
+  - name: nginx
+    title: Nginx
+    description: Collect Nginx logs.
+    inputs:
+      - type: logfile
+        title: Access logs
+        description: Read access logs.
+source:
+  license: Elastic-2.0
+owner:
+  github: elastic/ecosystem
+  type: elastic

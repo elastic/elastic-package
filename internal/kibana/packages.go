@@ -178,8 +178,18 @@ func (c *Client) RemovePackage(ctx context.Context, name, version string) ([]pac
 	return processResults("remove", statusCode, respBody)
 }
 
+type columnarSettings struct {
+	Readiness string `json:"logsdb_columnar"`
+	IndexMode string `json:"index_mode"`
+}
+
 // FleetPackage contains information about a package in Fleet.
 type FleetPackage struct {
+	Elasticsearch columnarSettings `json:"elasticsearch"`
+	DataStreams   []struct {
+		Type          string           `json:"type"`
+		Elasticsearch columnarSettings `json:"elasticsearch"`
+	} `json:"data_streams"`
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Type        string `json:"type"`
@@ -196,6 +206,26 @@ type FleetPackage struct {
 		InstalledKibanaAssets        []packages.Asset `json:"installed_kibana"`
 		LogsDBColumnarEnabled        bool             `json:"logsdb_columnar_enabled"`
 	} `json:"installationInfo"`
+}
+
+// CanEnableLogsDBColumnar mirrors the Fleet readiness check for the installed version.
+// A previously saved opt-in can survive an upgrade that no longer allows enabling it.
+func (p *FleetPackage) CanEnableLogsDBColumnar() bool {
+	eligible := false
+	for _, stream := range p.DataStreams {
+		if stream.Type != "logs" || stream.Elasticsearch.IndexMode != "" {
+			continue
+		}
+		eligible = true
+		readiness := stream.Elasticsearch.Readiness
+		if readiness == "" {
+			readiness = p.Elasticsearch.Readiness
+		}
+		if readiness != "opt_in" && readiness != "default" {
+			return false
+		}
+	}
+	return eligible
 }
 
 func (p *FleetPackage) Assets() []packages.Asset {

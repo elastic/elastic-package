@@ -5,8 +5,13 @@
 package system
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,10 +25,12 @@ import (
 
 	"github.com/elastic/elastic-package/internal/common"
 	"github.com/elastic/elastic-package/internal/configuration/locations"
+	"github.com/elastic/elastic-package/internal/elasticsearch"
 	estest "github.com/elastic/elastic-package/internal/elasticsearch/test"
 	"github.com/elastic/elastic-package/internal/kibana"
 	"github.com/elastic/elastic-package/internal/packages"
 	"github.com/elastic/elastic-package/internal/profile"
+	"github.com/elastic/elastic-package/internal/servicedeployer"
 	"github.com/elastic/elastic-package/internal/stack"
 	"github.com/elastic/elastic-package/internal/testrunner"
 )
@@ -477,7 +484,7 @@ func TestCheckLogsDBColumnarIndexMode(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
 			client := estest.NewClient(t, c.record, nil)
-			err := checkLogsDBColumnarIndexMode(t.Context(), client.API, c.dataStreamName)
+			err := checkLogsDBColumnarIndexMode(t.Context(), client.API, c.dataStreamName, true)
 			if !c.expectedFailed {
 				assert.NoError(t, err)
 				return
@@ -491,7 +498,7 @@ func TestCheckLogsDBColumnarIndexMode(t *testing.T) {
 
 	t.Run("not a logs data stream", func(t *testing.T) {
 		// Fleet only applies logsdb_columnar to logs data streams, so other data streams aren't requested.
-		err := checkLogsDBColumnarIndexMode(t.Context(), nil, "metrics-nginx.stubstatus-12345")
+		err := checkLogsDBColumnarIndexMode(t.Context(), nil, "metrics-nginx.stubstatus-12345", true)
 		assert.NoError(t, err)
 	})
 }
@@ -1146,4 +1153,231 @@ func TestCreateAgentInfo_ServiceLogsDir(t *testing.T) {
 	// The directory is named after the package in its manifest, as the rest of the agent resources.
 	assert.Equal(t, "agent-apache-access-12345", filepath.Base(info.Logs.Folder.Local))
 	assert.DirExists(t, info.Logs.Folder.Local)
+}
+
+func TestValidateLogsDBWriter(t *testing.T) {
+	const stream = "logs-example-qa"
+	for _, payload := range []string{
+		`{}`,
+		`null`,
+		`{"data_streams":[]}`,
+		`{"data_streams":[{"name":"logs-example-qa","indices":[]}]}`,
+		`{"data_streams":[{"name":"other","indices":[{"index_name":"a","index_mode":"logsdb_columnar"}]}]}`,
+		`{"data_streams":[{"name":"logs-example-qa","indices":[{"index_mode":"logsdb_columnar"}]}]}`,
+		`{"data_streams":[{"name":"logs-example-qa","rollover_on_write":true,"indices":[{"index_name":"a","index_mode":"logsdb_columnar"}]}]}`,
+	} {
+		for _, enabled := range []bool{true, false} {
+			require.Error(t, validateLogsDBWriter([]byte(payload), stream, enabled))
+		}
+	}
+	for _, mode := range []string{"logsdb", "standard", "logsdb_columnar", "time_series", ""} {
+		payload := []byte(fmt.Sprintf(`{"data_streams":[{"name":"logs-example-qa","indices":[{"index_name":"past","index_mode":"logsdb"},{"index_name":"current","index_mode":"%s"}]}]}`, mode))
+		assert.Equal(t, mode == "logsdb_columnar", validateLogsDBWriter(payload, stream, true) == nil)
+		assert.Equal(t, mode == "logsdb" || mode == "standard", validateLogsDBWriter(payload, stream, false) == nil)
+	}
+}
+
+func TestParallelLogsDBColumnar(t *testing.T) {
+	enabled, disabled := true, false
+	base := tester{
+		runIndependentElasticAgent: true,
+		globalTestConfig:           testrunner.GlobalRunnerTestConfig{Parallel: true},
+	}
+	assert.True(t, base.Parallel())
+
+	withTrue := base
+	withTrue.logsdbColumnar = &enabled
+	assert.False(t, withTrue.Parallel())
+
+	withFalse := base
+	withFalse.logsdbColumnar = &disabled
+	assert.False(t, withFalse.Parallel())
+}
+
+const readyNginxPackage = `{"item":{
+	"name":"nginx","elasticsearch":{"logsdb_columnar":"opt_in"},
+	"data_streams":[{"type":"logs"},{"type":"logs","elasticsearch":{"index_mode":"time_series"}},{"type":"metrics"}],
+	"installationInfo":{"logsdb_columnar_enabled":%t}
+}}`
+
+func TestSetLogsDBColumnarAndTeardownRestore(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		prior       bool
+		requested   bool
+		wantChanged bool
+	}{
+		{name: "off to on restores off", prior: false, requested: true, wantChanged: true},
+		{name: "on to off restores on", prior: true, requested: false, wantChanged: true},
+		{name: "matching choice still reconciles without flip-back", prior: true, requested: true, wantChanged: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var putPayloads []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				switch req.Method {
+				case http.MethodGet:
+					if req.URL.Path == "/api/status" {
+						fmt.Fprint(w, `{"version":{"number":"9.6.0","build_snapshot":false}}`)
+						return
+					}
+					fmt.Fprintf(w, readyNginxPackage, tc.prior)
+				case http.MethodPut:
+					b, _ := io.ReadAll(req.Body)
+					putPayloads = append(putPayloads, string(b))
+					fmt.Fprint(w, `{}`)
+				}
+			}))
+			defer server.Close()
+
+			kbClient, err := kibana.NewClient(kibana.Address(server.URL))
+			require.NoError(t, err)
+
+			r := tester{
+				kibanaClient: kbClient,
+				pkgManifest:  &packages.PackageManifest{Name: "nginx"},
+			}
+			orig, err := r.setLogsDBColumnar(t.Context(), tc.requested)
+			require.NoError(t, err)
+			require.Len(t, putPayloads, 1)
+			assert.JSONEq(t, fmt.Sprintf(`{"logsdb_columnar":%t}`, tc.requested), putPayloads[0])
+
+			if !tc.wantChanged {
+				assert.Nil(t, orig)
+				assert.Nil(t, r.resetLogsDBColumnarHandler)
+				return
+			}
+
+			require.NotNil(t, orig)
+			assert.Equal(t, tc.prior, *orig)
+			require.NotNil(t, r.resetLogsDBColumnarHandler)
+			require.NoError(t, r.resetLogsDBColumnarHandler(t.Context()))
+			require.Len(t, putPayloads, 2)
+			assert.JSONEq(t, fmt.Sprintf(`{"logsdb_columnar":%t}`, tc.prior), putPayloads[1])
+		})
+	}
+}
+
+func TestStagedLogsDBColumnarRestore(t *testing.T) {
+	// prepareScenario reads both the source config and the built manifests.
+	source, err := filepath.Abs("testdata/nginx")
+	require.NoError(t, err)
+	pkg, err := packages.ReadPackageManifestFromPackageRoot(source)
+	require.NoError(t, err)
+	ds, err := packages.ReadDataStreamManifestFromPackageRoot(source, "access")
+	require.NoError(t, err)
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.CopyFS(filepath.Join("build", "packages", pkg.Name, pkg.Version), os.DirFS(source)))
+
+	for _, prior := range []bool{false, true} {
+		t.Run(fmt.Sprintf("prior=%t", prior), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			var calls []string
+			const agent = `{"id":"agent","policy_id":"policy","policy_revision":1}`
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("X-Elastic-Product", "Elasticsearch")
+				w.Header().Set("Content-Type", "application/json")
+				path := req.URL.Path
+				switch {
+				case path == "/api/status" || path == "/":
+					fmt.Fprint(w, `{"version":{"number":"9.7.0","build_snapshot":true}}`)
+				case strings.HasPrefix(path, "/api/fleet/epm/packages/nginx") && req.Method == http.MethodGet:
+					fmt.Fprintf(w, readyNginxPackage, prior)
+				case path == "/api/fleet/epm/packages/nginx" && req.Method == http.MethodPut:
+					var body map[string]bool
+					assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+					assert.Contains(t, body, "logsdb_columnar")
+					calls = append(calls, fmt.Sprint(body["logsdb_columnar"]))
+					fmt.Fprint(w, `{}`)
+				case path == "/api/fleet/package_policies":
+					calls = append(calls, "create package policy")
+					fmt.Fprint(w, `{"item":{"id":"nginx"}}`)
+				case strings.HasPrefix(path, "/api/fleet/agent_policies"):
+					fmt.Fprint(w, `{"item":{"id":"policy","namespace":"stage","revision":1}}`)
+				case path == "/api/fleet/agents":
+					fmt.Fprintf(w, `{"items":[%s]}`, agent)
+				case strings.HasPrefix(path, "/api/fleet/agents/agent"):
+					fmt.Fprintf(w, `{"item":%s}`, agent)
+				case strings.HasSuffix(path, "/_search"):
+					fmt.Fprint(w, `{"hits":{"total":{"value":1},"hits":[{"_source":{"message":"test"},"fields":{"message":["test"]}}]}}`)
+				case strings.HasSuffix(path, "/_migration/deprecations"):
+					fmt.Fprint(w, `{}`)
+				case strings.HasPrefix(path, "/_index_template/_simulate_index/"):
+					fmt.Fprint(w, `{"template":{"settings":{"index":{"mode":"logsdb"}}}}`)
+				case req.Method == http.MethodDelete && strings.HasPrefix(path, "/_data_stream/"):
+					calls = append(calls, "delete streams")
+					fmt.Fprint(w, `{"acknowledged":true}`)
+				default:
+					t.Errorf("unexpected %s %s", req.Method, path)
+					http.NotFound(w, req)
+				}
+			}))
+			defer server.Close()
+			client, err := kibana.NewClient(kibana.Address(server.URL))
+			require.NoError(t, err)
+			es, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
+			require.NoError(t, err)
+			statePath := filepath.Join(t.TempDir(), serviceStateFileName)
+			configPath := filepath.Join(source, "data_stream", "access", "_dev", "test", "system", fmt.Sprintf("test-%t-config.yml", !prior))
+			run := func(stage string) {
+				t.Helper()
+				var info servicedeployer.ServiceInfo
+				config, err := newConfig(configPath, info, "")
+				require.NoError(t, err)
+				require.NotNil(t, config.LogsDBColumnar)
+				require.Equal(t, !prior, *config.LogsDBColumnar)
+				r := tester{
+					runSetup: stage == "setup", runTestsOnly: stage == "no-provision", runTearDown: stage == "tear-down",
+					profile: &profile.Profile{ProfilePath: t.TempDir()}, packageRoot: source,
+					pkgManifest: pkg, dataStreamManifest: ds, logsdbColumnar: config.LogsDBColumnar,
+					kibanaClient: client, esAPI: es.API, serviceStateFilePath: statePath,
+				}
+				_, err = r.prepareScenario(ctx, config, stack.Config{}, info)
+				require.NoError(t, err)
+				if !r.runSetup {
+					require.NoError(t, r.tearDownTest(ctx, true))
+				}
+			}
+			run("setup")
+			raw, err := os.ReadFile(statePath)
+			require.NoError(t, err)
+			require.Contains(t, string(raw), fmt.Sprintf(`"orig_logsdb_columnar":%t`, prior))
+			expected := []string{fmt.Sprint(!prior), "create package policy"}
+			require.Equal(t, expected, calls)
+			run("no-provision")
+			expected = append(expected, "create package policy", "delete streams")
+			require.Equal(t, expected, calls)
+			run("tear-down")
+			require.Equal(t, append(expected, "delete streams", fmt.Sprint(prior)), calls)
+		})
+	}
+}
+
+func TestColumnarPreservesUnavailableOptIn(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		assert.Equal(t, http.MethodGet, req.Method)
+		if req.URL.Path == "/api/status" {
+			fmt.Fprint(w, `{"version":{"number":"9.7.0","build_snapshot":true}}`)
+			return
+		}
+		fmt.Fprint(w, `{"item":{"name":"nginx","elasticsearch":{"logsdb_columnar":"default"},
+			"data_streams":[{"type":"logs"},{"type":"logs","elasticsearch":{"logsdb_columnar":"unsupported"}}],
+			"installationInfo":{"logsdb_columnar_enabled":true}}}`)
+	}))
+	defer server.Close()
+	client, err := kibana.NewClient(kibana.Address(server.URL))
+	require.NoError(t, err)
+	r := tester{kibanaClient: client, pkgManifest: &packages.PackageManifest{Name: "nginx"}}
+	_, err = r.setLogsDBColumnar(t.Context(), false)
+	require.ErrorContains(t, err, "restoring the saved opt-in")
+	assert.Nil(t, r.resetLogsDBColumnarHandler)
+}
+
+func TestFixedIndexMode(t *testing.T) {
+	r := tester{}
+	assert.False(t, r.hasFixedIndexMode())
+	r.dataStreamManifest = &packages.DataStreamManifest{Type: "logs"}
+	assert.False(t, r.hasFixedIndexMode())
+	r.dataStreamManifest.Elasticsearch = &packages.Elasticsearch{IndexMode: "time_series"}
+	assert.True(t, r.hasFixedIndexMode())
 }
