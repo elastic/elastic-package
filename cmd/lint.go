@@ -34,6 +34,7 @@ func setupLintCommand() *cobraext.Command {
 			err := cobraext.ComposeCommandActions(cmd, args,
 				lintCommandAction,
 				validateSourceCommandAction,
+				validateGroupCommandAction,
 				validateTLSHelperIndentAction,
 			)
 			if err != nil {
@@ -103,6 +104,27 @@ func validateSourceCommandAction(cmd *cobra.Command, args []string) error {
 	}
 	if errs != nil {
 		return fmt.Errorf("linting package failed: %w", errs)
+	}
+	return nil
+}
+
+// validateGroupCommandAction validates the group the package belongs to, if any.
+// The package's validation.yml does not apply to the group.
+func validateGroupCommandAction(cmd *cobra.Command, args []string) error {
+	packageRoot, err := packages.FindPackageRoot()
+	if err != nil {
+		return fmt.Errorf("locating package root failed: %w", err)
+	}
+	groupRoot, found, err := packages.FindParentGroup(packageRoot)
+	if err != nil {
+		return fmt.Errorf("looking for the package group failed: %w", err)
+	}
+	if !found {
+		return nil
+	}
+	cmd.Printf("Lint the package group (path: %s)\n", groupRoot)
+	if err := validation.ValidateGroupFromPath(groupRoot); err != nil {
+		return fmt.Errorf("linting package group failed: %w", err)
 	}
 	return nil
 }
