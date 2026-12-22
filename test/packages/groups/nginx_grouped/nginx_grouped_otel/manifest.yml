@@ -16,11 +16,6 @@ conditions:
     version: "^9.2.0"
   elastic:
     subscription: "basic"
-screenshots:
-  - src: /img/sample-screenshot.png
-    title: Sample screenshot
-    size: 600x600
-    type: image/png
 icons:
   - src: /img/sample-logo.svg
     title: Sample logo
