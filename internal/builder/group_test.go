@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,21 +22,9 @@ import (
 func insertAfterLine(t *testing.T, data []byte, prefix, line string) []byte {
 	t.Helper()
 	lines := bytes.SplitAfter(data, []byte("\n"))
-	for i, l := range lines {
-		if bytes.HasPrefix(l, []byte(prefix)) {
-			var result []byte
-			for _, before := range lines[:i+1] {
-				result = append(result, before...)
-			}
-			result = append(result, []byte(line+"\n")...)
-			for _, after := range lines[i+1:] {
-				result = append(result, after...)
-			}
-			return result
-		}
-	}
-	t.Fatalf("no line starting with %q", prefix)
-	return nil
+	i := slices.IndexFunc(lines, func(l []byte) bool { return bytes.HasPrefix(l, []byte(prefix)) })
+	require.GreaterOrEqual(t, i, 0, "no line starting with %q", prefix)
+	return bytes.Join(slices.Insert(lines, i+1, []byte(line+"\n")), nil)
 }
 
 func TestSetManifestGroup(t *testing.T) {
@@ -98,21 +87,11 @@ func TestSetManifestGroup(t *testing.T) {
 		assert.Equal(t, "name: member\ngroup: some_group\ntitle: Member\n", string(result))
 	})
 
-	t.Run("manifest without name fails", func(t *testing.T) {
-		_, err := setManifestGroup([]byte("title: No name\nversion: 0.1.0\n"), "some_group")
-		require.Error(t, err)
-	})
-
-	t.Run("empty manifest fails", func(t *testing.T) {
-		for _, manifest := range []string{"", "\n"} {
+	t.Run("manifest without name, empty or not a mapping fails", func(t *testing.T) {
+		for _, manifest := range []string{"title: No name\nversion: 0.1.0\n", "", "\n", "- name\n- title\n"} {
 			_, err := setManifestGroup([]byte(manifest), "some_group")
-			require.Error(t, err)
+			require.Error(t, err, "manifest %q", manifest)
 		}
-	})
-
-	t.Run("manifest that is not a mapping fails", func(t *testing.T) {
-		_, err := setManifestGroup([]byte("- name\n- title\n"), "some_group")
-		require.Error(t, err)
 	})
 }
 
@@ -120,7 +99,7 @@ func TestSetManifestGroup(t *testing.T) {
 // directory standing for its built package, and returns that directory.
 func copyMemberToBuildDir(t *testing.T, memberDir string) string {
 	t.Helper()
-	buildDir := filepath.Join(t.TempDir(), "build")
+	buildDir := t.TempDir()
 	require.NoError(t, os.CopyFS(buildDir, os.DirFS(memberDir)))
 	return buildDir
 }
@@ -145,6 +124,18 @@ func openRoot(t *testing.T, dir string) *os.Root {
 }
 
 func TestCopyGroupFiles(t *testing.T) {
+	// run copies the group files into a copy of the member package and returns
+	// that copy. symlink, when set, is a path in the group that must be a
+	// symlink on disk for the case to make sense.
+	run := func(t *testing.T, groupDir, member, symlink string) (string, error) {
+		t.Helper()
+		if symlink != "" {
+			skipIfNotSymlink(t, filepath.Join(groupDir, symlink))
+		}
+		buildDir := copyMemberToBuildDir(t, filepath.Join(groupDir, member))
+		return buildDir, copyGroupFiles(openRoot(t, groupDir), openRoot(t, buildDir))
+	}
+
 	cases := []struct {
 		title    string
 		groupDir string
@@ -174,12 +165,7 @@ func TestCopyGroupFiles(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			if c.symlink != "" {
-				skipIfNotSymlink(t, filepath.Join(c.groupDir, c.symlink))
-			}
-			buildDir := copyMemberToBuildDir(t, filepath.Join(c.groupDir, c.member))
-
-			err := copyGroupFiles(openRoot(t, c.groupDir), openRoot(t, buildDir))
+			buildDir, err := run(t, c.groupDir, c.member, c.symlink)
 			require.NoError(t, err)
 
 			for _, name := range c.copied {
@@ -229,12 +215,7 @@ func TestCopyGroupFiles(t *testing.T) {
 	}
 	for _, c := range failures {
 		t.Run(c.title, func(t *testing.T) {
-			if c.symlink != "" {
-				skipIfNotSymlink(t, filepath.Join(c.groupDir, c.symlink))
-			}
-			buildDir := copyMemberToBuildDir(t, filepath.Join(c.groupDir, "member"))
-
-			err := copyGroupFiles(openRoot(t, c.groupDir), openRoot(t, buildDir))
+			_, err := run(t, c.groupDir, "member", c.symlink)
 			require.Error(t, err)
 			for _, s := range c.errContains {
 				assert.Contains(t, err.Error(), s)

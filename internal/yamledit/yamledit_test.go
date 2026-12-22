@@ -23,6 +23,15 @@ func mustNewDocumentFile() *Document {
 	return d
 }
 
+func mustNewDocumentBytes(data string) *Document {
+	d, err := NewDocumentBytes([]byte(data))
+	if err != nil {
+		panic(err)
+	}
+
+	return d
+}
+
 func mustYAMLPathString(path string) *yaml.Path {
 	p, err := yaml.PathString(path)
 	if err != nil {
@@ -100,6 +109,17 @@ func TestDocument_GetMappingNode(t *testing.T) {
 			name:    "not-found",
 			doc:     mustNewDocumentFile(),
 			path:    "$.missing",
+			wantErr: true,
+		},
+		{
+			name: "root",
+			doc:  mustNewDocumentFile(),
+			path: "$",
+		},
+		{
+			name:    "root-empty-document",
+			doc:     mustNewDocumentBytes(""),
+			path:    "$",
 			wantErr: true,
 		},
 	}

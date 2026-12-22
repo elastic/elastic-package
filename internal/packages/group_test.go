@@ -37,52 +37,41 @@ func TestFindParentGroup(t *testing.T) {
 	cases := []struct {
 		title       string
 		packageRoot string
-		found       bool
-		groupRoot   string
+		groupRoot   string // empty when no group is expected
 	}{
 		{
 			title:       "integration member",
 			packageRoot: filepath.Join(groupFixture, "nginx"),
-			found:       true,
 			groupRoot:   groupFixture,
 		},
 		{
 			title:       "input member",
 			packageRoot: filepath.Join(groupFixture, "nginx_otel"),
-			found:       true,
 			groupRoot:   groupFixture,
 		},
 		{
 			title:       "flat package",
 			packageRoot: "../../test/packages/parallel/nginx",
-			found:       false,
 		},
 		{
 			title:       "only the direct parent is checked",
 			packageRoot: filepath.Join(groupFixture, "nginx", "data_stream", "access"),
-			found:       false,
 		},
 	}
 
+	// Package roots are relative: FindParentGroup returns an absolute group root.
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			groupRoot, found, err := FindParentGroup(absPath(t, c.packageRoot))
+			groupRoot, found, err := FindParentGroup(c.packageRoot)
 			require.NoError(t, err)
-			assert.Equal(t, c.found, found)
-			if c.found {
+			assert.Equal(t, c.groupRoot != "", found)
+			if c.groupRoot != "" {
 				assert.Equal(t, absPath(t, c.groupRoot), groupRoot)
 			} else {
 				assert.Empty(t, groupRoot)
 			}
 		})
 	}
-
-	t.Run("relative path", func(t *testing.T) {
-		groupRoot, found, err := FindParentGroup(filepath.Join(groupFixture, "nginx"))
-		require.NoError(t, err)
-		assert.True(t, found)
-		assert.Equal(t, absPath(t, groupFixture), groupRoot)
-	})
 
 	t.Run("parent with group.yml and manifest.yml is not a group", func(t *testing.T) {
 		parent := mixedGroupAndPackageDir(t)

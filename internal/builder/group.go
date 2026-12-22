@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -30,13 +31,9 @@ func setManifestGroup(manifest []byte, group string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing package manifest failed: %w", err)
 	}
-	docs := doc.AST().Docs
-	if len(docs) == 0 || docs[0] == nil || docs[0].Body == nil {
-		return nil, errors.New("package manifest is empty")
-	}
-	root, ok := docs[0].Body.(*ast.MappingNode)
-	if !ok {
-		return nil, errors.New("package manifest is not a mapping")
+	root, err := doc.GetMappingNode("$")
+	if err != nil {
+		return nil, fmt.Errorf("package manifest is empty or not a mapping: %w", err)
 	}
 
 	var fields struct {
@@ -45,21 +42,16 @@ func setManifestGroup(manifest []byte, group string) ([]byte, error) {
 	if err := doc.Parse(&fields); err != nil {
 		return nil, fmt.Errorf("parsing package manifest failed: %w", err)
 	}
-	switch fields.Group {
-	case group:
+	if fields.Group == group {
 		return manifest, nil
-	case "":
-	default:
+	}
+	if fields.Group != "" {
 		return nil, fmt.Errorf("package manifest sets group %q, but the package is in the group directory %q", fields.Group, group)
 	}
 
-	nameIndex := -1
-	for i, kv := range root.Values {
-		if kv.Key.String() == "name" {
-			nameIndex = i
-			break
-		}
-	}
+	nameIndex := slices.IndexFunc(root.Values, func(kv *ast.MappingValueNode) bool {
+		return kv.Key.String() == "name"
+	})
 	if nameIndex < 0 {
 		return nil, errors.New("package manifest has no name field")
 	}
