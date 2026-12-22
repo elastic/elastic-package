@@ -1020,7 +1020,7 @@ or `logsdb` / `standard` when `false`); older backing generations may retain oth
 to inherit the installation's current choice without checking or changing it.
 
 Explicit `logsdb_columnar` settings modify the whole package installation, so those tests never run in parallel
-with other tests. They require a Kibana version whose Fleet supports the `logsdb_columnar` index mode.
+with other tests. They require Kibana 9.7.0 or later; on older versions the test fails before changing the installation.
 
 ### Re-attempting tests that fail during the setup phase
 

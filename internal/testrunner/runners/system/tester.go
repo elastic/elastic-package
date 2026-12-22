@@ -1207,6 +1207,11 @@ func (r *tester) setLogsDBColumnar(ctx context.Context, enabled bool) (*bool, er
 		return nil, nil
 	}
 	pkgName := r.pkgManifest.Name
+	// Older Fleet rejects the request body and omits logsdb_columnar_enabled, which would read
+	// as a prior opt-out. Fail before registering a restore that could only fail again.
+	if !r.kibanaClient.SupportsLogsDBColumnar() {
+		return nil, fmt.Errorf("logsdb_columnar is set in the test configuration, but it requires Kibana 9.7.0 or later")
+	}
 	pkg, err := r.kibanaClient.GetPackage(ctx, pkgName)
 	if err != nil {
 		return nil, fmt.Errorf("could not get package %s: %w", pkgName, err)
@@ -1244,12 +1249,35 @@ func (r *tester) hasFixedIndexMode() bool {
 	return ds != nil && ds.Elasticsearch != nil && ds.Elasticsearch.IndexMode != ""
 }
 
+// logsdbWriterPollInterval is the wait between data stream reads while a lazy rollover is pending.
+var logsdbWriterPollInterval = time.Second
+
 // A rollover keeps old generations readable; only the settled current writer must match.
 func checkLogsDBColumnarIndexMode(ctx context.Context, api *elasticsearch.API, dataStream string, enabled bool) error {
 	if dataStreamDataType(dataStream) != "logs" {
 		return nil
 	}
 
+	// Fleet can leave a lazy rollover pending (for example after a reinstall); the next write
+	// settles it. Keep reading while it is pending, and report the last state otherwise.
+	const settleTimeout = 30 * time.Second
+	deadline := time.Now().Add(settleTimeout)
+	for {
+		err := readLogsDBWriter(ctx, api, dataStream, enabled)
+		if !errors.Is(err, errLogsDBWriterPending) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-time.After(logsdbWriterPollInterval):
+		case <-ctx.Done():
+			return err
+		}
+	}
+}
+
+var errLogsDBWriterPending = errors.New("no settled write index")
+
+func readLogsDBWriter(ctx context.Context, api *elasticsearch.API, dataStream string, enabled bool) error {
 	resp, err := api.Indices.GetDataStream(
 		api.Indices.GetDataStream.WithContext(ctx),
 		api.Indices.GetDataStream.WithName(dataStream),
@@ -1288,7 +1316,7 @@ func validateLogsDBWriter(payload []byte, dataStream string, enabled bool) error
 	}
 	ds := body.DataStreams[0]
 	if ds.Pending || len(ds.Indices) == 0 {
-		return fmt.Errorf("no settled write index for data stream %s", dataStream)
+		return fmt.Errorf("%w for data stream %s", errLogsDBWriterPending, dataStream)
 	}
 	writer := ds.Indices[len(ds.Indices)-1]
 	if strings.TrimSpace(writer.IndexName) == "" {

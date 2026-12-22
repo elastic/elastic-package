@@ -1217,7 +1217,7 @@ func TestSetLogsDBColumnarAndTeardownRestore(t *testing.T) {
 				switch req.Method {
 				case http.MethodGet:
 					if req.URL.Path == "/api/status" {
-						fmt.Fprint(w, `{"version":{"number":"9.6.0","build_snapshot":false}}`)
+						fmt.Fprint(w, `{"version":{"number":"9.7.0","build_snapshot":false}}`)
 						return
 					}
 					fmt.Fprintf(w, readyNginxPackage, tc.prior)
@@ -1253,6 +1253,72 @@ func TestSetLogsDBColumnarAndTeardownRestore(t *testing.T) {
 			require.NoError(t, r.resetLogsDBColumnarHandler(t.Context()))
 			require.Len(t, putPayloads, 2)
 			assert.JSONEq(t, fmt.Sprintf(`{"logsdb_columnar":%t}`, tc.prior), putPayloads[1])
+		})
+	}
+}
+
+func TestSetLogsDBColumnarUnsupportedKibana(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		requests = append(requests, req.Method+" "+req.URL.Path)
+		if req.URL.Path == "/api/status" {
+			fmt.Fprint(w, `{"version":{"number":"9.6.0","build_snapshot":false}}`)
+			return
+		}
+		fmt.Fprintf(w, readyNginxPackage, false)
+	}))
+	defer server.Close()
+
+	kbClient, err := kibana.NewClient(kibana.Address(server.URL))
+	require.NoError(t, err)
+	r := tester{kibanaClient: kbClient, pkgManifest: &packages.PackageManifest{Name: "nginx"}}
+
+	orig, err := r.setLogsDBColumnar(t.Context(), true)
+	require.ErrorContains(t, err, "requires Kibana 9.7.0 or later")
+	assert.Nil(t, orig)
+	// Nothing to undo: no toggle was sent and no restore is registered.
+	assert.Nil(t, r.resetLogsDBColumnarHandler)
+	assert.Equal(t, []string{"GET /api/status"}, requests)
+}
+
+func TestCheckLogsDBColumnarIndexModeWaitsForPendingRollover(t *testing.T) {
+	old := logsdbWriterPollInterval
+	logsdbWriterPollInterval = time.Millisecond
+	t.Cleanup(func() { logsdbWriterPollInterval = old })
+
+	for _, tc := range []struct {
+		name        string
+		pending     int // responses reporting rollover_on_write before the writer settles
+		expectedErr string
+	}{
+		{name: "settles after lazy rollover", pending: 2},
+		{name: "never settles", pending: 1 << 30, expectedErr: "no settled write index"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("X-Elastic-Product", "Elasticsearch")
+				w.Header().Set("Content-Type", "application/json")
+				calls++
+				if calls <= tc.pending {
+					fmt.Fprint(w, `{"data_streams":[{"name":"logs-nginx.access-ep","rollover_on_write":true,"indices":[{"index_name":"old","index_mode":"logsdb"}]}]}`)
+					return
+				}
+				fmt.Fprint(w, `{"data_streams":[{"name":"logs-nginx.access-ep","indices":[{"index_name":"old","index_mode":"logsdb"},{"index_name":"new","index_mode":"logsdb_columnar"}]}]}`)
+			}))
+			defer server.Close()
+			es, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			err = checkLogsDBColumnarIndexMode(ctx, es.API, "logs-nginx.access-ep", true)
+			if tc.expectedErr != "" {
+				require.ErrorContains(t, err, tc.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.pending+1, calls)
 		})
 	}
 }

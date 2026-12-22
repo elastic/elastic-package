@@ -283,6 +283,22 @@ func (c *Client) GetPackage(ctx context.Context, name string) (*FleetPackage, er
 	}
 }
 
+// logsdbColumnarMinVersion is the first Kibana version whose Fleet accepts logsdb_columnar.
+var logsdbColumnarMinVersion = semver.MustParse("9.7.0")
+
+// SupportsLogsDBColumnar reports whether Fleet in the connected Kibana can switch an
+// installation to the logsdb_columnar index mode. Returns true for managed Kibana (no version
+// available) assuming a modern stack.
+func (c *Client) SupportsLogsDBColumnar() bool {
+	if c.semver == nil {
+		return true
+	}
+	return !c.semver.LessThan(logsdbColumnarMinVersion)
+}
+
+// logsdbColumnarRetryInterval is the wait between attempts after a transient Fleet conflict.
+var logsdbColumnarRetryInterval = 5 * time.Second
+
 // SetLogsDBColumnar turns the logsdb_columnar index mode of an installed package on or off.
 // Fleet applies it to the index templates of the package's logs data streams, so data streams
 // created afterwards use it. It requires a Kibana version with logsdb_columnar support.
@@ -292,9 +308,27 @@ func (c *Client) SetLogsDBColumnar(ctx context.Context, name string, enabled boo
 	if err != nil {
 		return fmt.Errorf("could not encode request: %w", err)
 	}
-	statusCode, respBody, err := c.put(ctx, path, reqBody)
-	if err != nil {
-		return fmt.Errorf("could not update package: %w", err)
+	// Fleet answers 409 while another columnar change, its delayed recovery task or an
+	// installation holds the package. Those clear on their own; a 409 that asks for a
+	// reinstall does not.
+	const maxAttempts = 24
+	var (
+		statusCode int
+		respBody   []byte
+	)
+	for attempt := 1; ; attempt++ {
+		statusCode, respBody, err = c.put(ctx, path, reqBody)
+		if err != nil {
+			return fmt.Errorf("could not update package: %w", err)
+		}
+		if statusCode != http.StatusConflict || attempt >= maxAttempts || bytes.Contains(respBody, []byte("Reinstall the package")) {
+			break
+		}
+		select {
+		case <-time.After(logsdbColumnarRetryInterval):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if statusCode != http.StatusOK {
 		return fmt.Errorf("could not set logsdb_columnar to %t for package %s; API status code = %d; response body = %s", enabled, name, statusCode, string(respBody))
