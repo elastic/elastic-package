@@ -4,6 +4,7 @@ set -euxo pipefail
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 source "${SCRIPT_DIR}/stack_parameters.sh"
+source "${SCRIPT_DIR}/package_helpers.sh"
 
 cleanup() {
   local r=$?
@@ -25,15 +26,11 @@ cleanup() {
   # Take down the stack
   elastic-package stack down -v
 
-  for d in test/packages/*/*/; do
+  for d in $(list_package_dirs test/packages/*/*/); do
     elastic-package clean -C "$d" -v
   done
 
   exit $r
-}
-
-testype() {
-  basename "$(dirname "$1")"
 }
 
 trap cleanup EXIT
@@ -115,10 +112,8 @@ export ELASTIC_PACKAGE_LINKS_FILE_PATH
 # Build packages
 # A skipped package may still have an archive from a previous invocation.
 rm -f build/packages/*.zip
-for d in test/packages/*/*/; do
-  # Added set +x in a sub-shell to avoid printing the testype command in the output
-  # This helps to keep the CI output cleaner
-  packageTestType=$(set +x ; testype "$d")
+for d in $(list_package_dirs test/packages/*/*/); do
+  packageTestType=$(package_test_type "$d")
   # Packages in false_positives can have issues.
   if [ "${packageTestType}" == "false_positives" ]; then
     continue
