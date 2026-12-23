@@ -23,7 +23,9 @@ const lintLongDescription = `Use this command to validate the contents of a pack
 
 The command ensures that the package is aligned with the package spec and the README file is up-to-date with its template (if present).
 
-For packages that declare required input packages ("requires.input" in manifest.yml), the sections of the README generated from those packages ({{ fields }} and {{ inputDocs }}) can't be verified without building the package, so lint only checks the rest of the README. Run "elastic-package check" to verify them: it builds the package and fails if the regenerated README differs from the committed one.`
+For packages that declare required input packages ("requires.input" in manifest.yml), the sections of the README generated from those packages ({{ fields }} and {{ inputDocs }}) can't be verified without building the package, so lint only checks the rest of the README. Run "elastic-package check" to verify them: it builds the package and fails if the regenerated README differs from the committed one.
+
+When the package is in a package group directory (a directory with a "group.yml" file), the command also validates the group. Run from the group directory, it validates only the group. For details on package groups, see the [HOWTO guide](https://github.com/elastic/elastic-package/blob/main/docs/howto/package_groups.md).`
 
 func setupLintCommand() *cobraext.Command {
 	cmd := &cobra.Command{
