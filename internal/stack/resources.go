@@ -74,6 +74,7 @@ const (
 	configSelfMonitorEnabled                     = "stack.self_monitor_enabled"
 	configElasticEPRProxyTo                      = "stack.epr.proxy_to"
 	configElasticEPRURL                          = "stack.epr.base_url"
+	configElasticEPRProxyMode                    = "stack.epr.proxy_mode"
 	configElasticSubscription                    = "stack.elastic_subscription"
 	configFleetAutoInstallTaskInterval           = "stack.fleet_auto_install_task_interval"
 	configFleetAutoInstallContentPackagesEnabled = "stack.fleet_auto_install_content_packages_enabled"
@@ -187,7 +188,7 @@ func applyResources(profile *profile.Profile, appConfig *install.ApplicationConf
 
 	resourceManager := resource.NewManager()
 	resourceManager.AddFacter(resource.StaticFacter{
-		"registry_base_image":   PackageRegistryBaseImage,
+		"registry_base_image":   packageRegistryBaseImage(appConfig, stackVersion),
 		"elasticsearch_version": stackVersion,
 		"kibana_version":        stackVersion,
 		"agent_version":         agentVersion,
@@ -209,6 +210,7 @@ func applyResources(profile *profile.Profile, appConfig *install.ApplicationConf
 		"logstash_enabled":                            profile.Config(configLogstashEnabled, "false"),
 		"self_monitor_enabled":                        profile.Config(configSelfMonitorEnabled, "false"),
 		"epr_proxy_to":                                packageRegistryProxyToURL(profile, appConfig),
+		"epr_proxy_mode":                              packageRegistryProxyMode(profile),
 		"elastic_subscription":                        elasticSubscriptionProfile,
 		"fleet_auto_install_task_interval":            profile.Config(configFleetAutoInstallTaskInterval, "10m"),
 		"fleet_auto_install_content_packages_enabled": profile.Config(configFleetAutoInstallContentPackagesEnabled, "false"),
