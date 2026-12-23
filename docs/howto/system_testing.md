@@ -997,7 +997,7 @@ A sample workflow would look like:
 
 ### System testing with the LogsDB columnar index mode
 
-Use a build of `elastic-package` with `elasticsearch.logsdb_columnar` support (`package-spec` v3.7.3+) and a stack with Fleet's
+Use a build of `elastic-package` with `elasticsearch.logsdb_columnar` support (a `package-spec` release that includes elastic/package-spec#1325) and a stack with Fleet's
 **Columnar index mode** switch. The switch applies to the whole installation. Every logs stream
 without a fixed `index_mode` must be ready before Fleet can enable it.
 
