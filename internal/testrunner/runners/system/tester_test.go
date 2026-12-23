@@ -7,6 +7,8 @@ package system
 import (
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/elastic/elastic-package/internal/common"
 	"github.com/elastic/elastic-package/internal/configuration/locations"
+	"github.com/elastic/elastic-package/internal/elasticsearch"
 	estest "github.com/elastic/elastic-package/internal/elasticsearch/test"
 	"github.com/elastic/elastic-package/internal/kibana"
 	"github.com/elastic/elastic-package/internal/packages"
@@ -736,6 +739,18 @@ func TestBuildDataStreamScenarios(t *testing.T) {
 		assert.Equal(t, "logs-foo.bar", got[0].indexTemplateName)
 	})
 
+	t.Run("otelcol input expects the index template with the otel suffix", func(t *testing.T) {
+		r := &tester{pkgManifest: &packages.PackageManifest{Type: "input"}}
+		pt := packages.PolicyTemplate{Name: "bar", Input: "otelcol"}
+
+		got, err := r.buildDataStreamScenarios(t.Context(), "logs", "foo.bar", "default", pt, &testConfig{})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "logs-foo.bar.otel-default", got[0].dataStream)
+		assert.Equal(t, "logs-foo.bar.otel", got[0].indexTemplateName)
+		assert.Equal(t, "logs-foo.bar", got[0].fallbackIndexTemplateName)
+	})
+
 	t.Run("explicit signal_types produce one entry per type", func(t *testing.T) {
 		client := estest.NewClient(t, "testdata/elasticsearch-8-mock-build-datastream-scenarios-explicit-signal-types", nil)
 		r := &tester{pkgManifest: &packages.PackageManifest{Type: "input"}, esAPI: client.API}
@@ -1095,4 +1110,89 @@ func TestCreateAgentInfo_ServiceLogsDir(t *testing.T) {
 	// The directory is named after the package in its manifest, as the rest of the agent resources.
 	assert.Equal(t, "agent-apache-access-12345", filepath.Base(info.Logs.Folder.Local))
 	assert.DirExists(t, info.Logs.Folder.Local)
+}
+
+func TestResolveIndexTemplateName(t *testing.T) {
+	cases := []struct {
+		title     string
+		sds       scenarioDataStream
+		installed []string
+		expected  string
+		requests  []string
+	}{
+		{
+			title:     "no fallback",
+			sds:       scenarioDataStream{indexTemplateName: "logs-foo.bar"},
+			installed: []string{"logs-foo.bar"},
+			expected:  "logs-foo.bar",
+		},
+		{
+			title:     "expected template installed",
+			sds:       scenarioDataStream{indexTemplateName: "logs-foo.bar.otel", fallbackIndexTemplateName: "logs-foo.bar"},
+			installed: []string{"logs-foo.bar", "logs-foo.bar.otel"},
+			expected:  "logs-foo.bar.otel",
+			requests:  []string{"logs-foo.bar.otel"},
+		},
+		{
+			title:     "only fallback template installed",
+			sds:       scenarioDataStream{indexTemplateName: "logs-foo.bar.otel", fallbackIndexTemplateName: "logs-foo.bar"},
+			installed: []string{"logs-foo.bar"},
+			expected:  "logs-foo.bar",
+			requests:  []string{"logs-foo.bar.otel", "logs-foo.bar"},
+		},
+		{
+			title:     "no template installed",
+			sds:       scenarioDataStream{indexTemplateName: "logs-foo.bar.otel", fallbackIndexTemplateName: "logs-foo.bar"},
+			installed: nil,
+			expected:  "logs-foo.bar.otel",
+			requests:  []string{"logs-foo.bar.otel", "logs-foo.bar"},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.title, func(t *testing.T) {
+			var requests []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("X-Elastic-Product", "Elasticsearch")
+				if req.URL.Path == "/" {
+					fmt.Fprint(w, `{"version":{"number":"9.0.0","build_flavor":"default"},"tagline":"You Know, for Search"}`)
+					return
+				}
+				name := strings.TrimPrefix(req.URL.Path, "/_index_template/")
+				requests = append(requests, name)
+				if slices.Contains(c.installed, name) {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			t.Cleanup(server.Close)
+			client, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
+			require.NoError(t, err)
+			r := &tester{esAPI: client.API}
+
+			got, err := r.resolveIndexTemplateName(t.Context(), c.sds)
+			require.NoError(t, err)
+			assert.Equal(t, c.expected, got)
+			assert.Equal(t, c.requests, requests)
+		})
+	}
+
+	t.Run("unexpected response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("X-Elastic-Product", "Elasticsearch")
+			if req.URL.Path == "/" {
+				fmt.Fprint(w, `{"version":{"number":"9.0.0","build_flavor":"default"},"tagline":"You Know, for Search"}`)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(server.Close)
+		client, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
+		require.NoError(t, err)
+		r := &tester{esAPI: client.API}
+
+		_, err = r.resolveIndexTemplateName(t.Context(), scenarioDataStream{indexTemplateName: "logs-foo.otel", fallbackIndexTemplateName: "logs-foo"})
+		require.Error(t, err)
+	})
 }

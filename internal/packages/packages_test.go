@@ -149,52 +149,193 @@ func TestDataStreamManifest_IndexTemplateName(t *testing.T) {
 	cases := map[string]struct {
 		dsm                       DataStreamManifest
 		pkgName                   string
+		usesOTel                  bool
 		expectedIndexTemplateName string
 	}{
 		"no_dataset": {
-			DataStreamManifest{
+			dsm: DataStreamManifest{
 				Name: "foo",
 				Type: dataStreamTypeLogs,
 			},
-			"pkg",
-			dataStreamTypeLogs + "-pkg.foo",
+			pkgName:                   "pkg",
+			expectedIndexTemplateName: dataStreamTypeLogs + "-pkg.foo",
 		},
 		"no_dataset_hidden": {
-			DataStreamManifest{
+			dsm: DataStreamManifest{
 				Name:   "foo",
 				Type:   dataStreamTypeLogs,
 				Hidden: true,
 			},
-			"pkg",
-			"." + dataStreamTypeLogs + "-pkg.foo",
+			pkgName:                   "pkg",
+			expectedIndexTemplateName: "." + dataStreamTypeLogs + "-pkg.foo",
 		},
 		"with_dataset": {
-			DataStreamManifest{
+			dsm: DataStreamManifest{
 				Name:    "foo",
 				Type:    dataStreamTypeLogs,
 				Dataset: "custom",
 			},
-			"pkg",
-			dataStreamTypeLogs + "-custom",
+			pkgName:                   "pkg",
+			expectedIndexTemplateName: dataStreamTypeLogs + "-custom",
 		},
 		"with_dataset_hidden": {
-			DataStreamManifest{
+			dsm: DataStreamManifest{
 				Name:    "foo",
 				Type:    dataStreamTypeLogs,
 				Dataset: "custom",
 				Hidden:  true,
 			},
-			"pkg",
-			"." + dataStreamTypeLogs + "-custom",
+			pkgName:                   "pkg",
+			expectedIndexTemplateName: "." + dataStreamTypeLogs + "-custom",
+		},
+		"otel_no_dataset": {
+			dsm: DataStreamManifest{
+				Name: "foo",
+				Type: dataStreamTypeMetrics,
+			},
+			pkgName:                   "pkg",
+			usesOTel:                  true,
+			expectedIndexTemplateName: dataStreamTypeMetrics + "-pkg.foo.otel",
+		},
+		"otel_with_dataset": {
+			dsm: DataStreamManifest{
+				Name:    "foo",
+				Type:    dataStreamTypeLogs,
+				Dataset: "custom",
+			},
+			pkgName:                   "pkg",
+			usesOTel:                  true,
+			expectedIndexTemplateName: dataStreamTypeLogs + "-custom.otel",
+		},
+		// Kibana doesn't add the dot prefix to the index templates of hidden OTel data streams.
+		"otel_hidden": {
+			dsm: DataStreamManifest{
+				Name:    "foo",
+				Type:    dataStreamTypeLogs,
+				Dataset: "custom",
+				Hidden:  true,
+			},
+			pkgName:                   "pkg",
+			usesOTel:                  true,
+			expectedIndexTemplateName: dataStreamTypeLogs + "-custom.otel",
 		},
 	}
 
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
-			actualIndexTemplateName := test.dsm.IndexTemplateName(test.pkgName)
+			actualIndexTemplateName := test.dsm.IndexTemplateName(test.pkgName, test.usesOTel)
 			require.Equal(t, test.expectedIndexTemplateName, actualIndexTemplateName)
 		})
 	}
+}
+
+func TestDataStreamManifest_UsesOTelCollectorInput(t *testing.T) {
+	integration := func(inputs ...Input) *PackageManifest {
+		return &PackageManifest{
+			Type:            "integration",
+			PolicyTemplates: []PolicyTemplate{{Name: "pt", Inputs: inputs}},
+		}
+	}
+
+	cases := map[string]struct {
+		pkg      *PackageManifest
+		dsm      DataStreamManifest
+		expected bool
+	}{
+		"input package with otelcol": {
+			pkg:      &PackageManifest{Type: "input", PolicyTemplates: []PolicyTemplate{{Name: "pt", Input: "otelcol"}}},
+			expected: true,
+		},
+		"input package with another input": {
+			pkg: &PackageManifest{Type: "input", PolicyTemplates: []PolicyTemplate{{Name: "pt", Input: "logfile"}}},
+		},
+		"use_otel_suffix": {
+			pkg:      integration(),
+			dsm:      DataStreamManifest{UseOtelSuffix: true},
+			expected: true,
+		},
+		"stream with otelcol input": {
+			pkg:      integration(Input{Type: "otelcol"}),
+			dsm:      DataStreamManifest{Streams: []Stream{{Input: "otelcol"}}},
+			expected: true,
+		},
+		"stream with named otelcol input": {
+			pkg:      integration(Input{Type: "otelcol", Name: "metrics_otel"}, Input{Type: "logfile"}),
+			dsm:      DataStreamManifest{Streams: []Stream{{Input: "metrics_otel"}}},
+			expected: true,
+		},
+		"stream with another input": {
+			pkg: integration(Input{Type: "otelcol", Name: "metrics_otel"}, Input{Type: "logfile"}),
+			dsm: DataStreamManifest{Streams: []Stream{{Input: "logfile"}}},
+		},
+		"stream with unknown input": {
+			pkg: integration(Input{Type: "logfile"}),
+			dsm: DataStreamManifest{Streams: []Stream{{Input: "other"}}},
+		},
+		"no streams": {
+			pkg: integration(Input{Type: "logfile"}),
+		},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, test.expected, test.dsm.UsesOTelCollectorInput(test.pkg))
+		})
+	}
+}
+
+func TestDataStreamsUsingOTelCollectorInput(t *testing.T) {
+	root := t.TempDir()
+	writeFile := func(path, content string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	}
+	writeFile("manifest.yml", `format_version: 3.6.0
+name: pkg
+title: Package
+version: 0.0.1
+type: integration
+policy_templates:
+  - name: pt
+    title: Policy template
+    description: Policy template
+    inputs:
+      - type: otelcol
+        title: OTel
+        description: OTel
+      - type: logfile
+        title: Logs
+        description: Logs
+`)
+	writeFile("data_stream/ecs/manifest.yml", `title: ECS
+type: logs
+streams:
+  - input: logfile
+    title: Logs
+    description: Logs
+`)
+	writeFile("data_stream/otel/manifest.yml", `title: OTel
+type: metrics
+streams:
+  - input: otelcol
+    title: Metrics
+    description: Metrics
+`)
+	writeFile("data_stream/suffix/manifest.yml", `title: Suffix
+type: logs
+use_otel_suffix: true
+`)
+
+	got, err := DataStreamsUsingOTelCollectorInput(root)
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{"otel": true, "suffix": true}, got)
+
+	t.Run("missing package", func(t *testing.T) {
+		_, err := DataStreamsUsingOTelCollectorInput(t.TempDir())
+		require.Error(t, err)
+	})
 }
 
 func TestReadTransformDefinitionFile(t *testing.T) {

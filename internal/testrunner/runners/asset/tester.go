@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/elastic/elastic-package/internal/builder"
 	"github.com/elastic/elastic-package/internal/fields"
 	"github.com/elastic/elastic-package/internal/kibana"
 	"github.com/elastic/elastic-package/internal/logger"
@@ -152,7 +153,17 @@ func (r *tester) run(ctx context.Context) ([]testrunner.TestResult, error) {
 	// In these tests, mainly it is required to test Kibana assets, therefore it is not added
 	// support for Elasticsearch assets in input packages.
 	// Related issue: https://github.com/elastic/elastic-package/issues/1623
-	expectedAssets, err := packages.LoadPackageAssets(r.packageRoot)
+	// The input types of composable integrations are only resolved in the built package, which is
+	// built when the package is installed.
+	builtPackageRoot, _, err := builder.ReadBuiltPackageManifest(r.packageRoot)
+	if err != nil {
+		return result.WithError(fmt.Errorf("cannot read the built package from %s: %w", r.packageRoot, err))
+	}
+	otelDataStreams, err := packages.DataStreamsUsingOTelCollectorInput(builtPackageRoot)
+	if err != nil {
+		return result.WithError(fmt.Errorf("cannot find the data streams using the otelcol input: %w", err))
+	}
+	expectedAssets, err := packages.LoadPackageAssets(r.packageRoot, otelDataStreams)
 	if err != nil {
 		return result.WithError(fmt.Errorf("could not load expected package assets: %w", err))
 	}
@@ -173,12 +184,15 @@ func (r *tester) run(ctx context.Context) ([]testrunner.TestResult, error) {
 		}
 
 		var tr []testrunner.TestResult
-		if !findActualAsset(installedAssets, e) {
+		if actual, found := findActualAsset(installedAssets, e); !found {
 			tr, _ = rc.WithError(testrunner.ErrTestCaseFailed{
 				Reason:  "could not find expected asset",
 				Details: fmt.Sprintf("could not find %s asset \"%s\". Assets loaded:\n%s", e.Type, e.ID, formatAssetsAsString(installedAssets)),
 			})
 		} else {
+			if actual.ID != e.ID {
+				logger.Warnf("%s %q not found, using %q, as this stack doesn't suffix the index templates of OTel data streams", e.Type, e.ID, actual.ID)
+			}
 			tr, _ = rc.WithSuccess()
 		}
 		result := tr[0]
@@ -212,14 +226,19 @@ func (r *tester) TearDown(ctx context.Context) error {
 	return nil
 }
 
-func findActualAsset(actualAssets []packages.Asset, expectedAsset packages.Asset) bool {
-	for _, a := range actualAssets {
-		if a.Type == expectedAsset.Type && a.ID == expectedAsset.ID {
-			return true
+// findActualAsset looks for the expected asset in the installed ones. It also accepts the
+// fallback IDs of the expected asset, and returns the installed asset that matched.
+// The ID of the expected asset has priority over its fallbacks.
+func findActualAsset(actualAssets []packages.Asset, expectedAsset packages.Asset) (packages.Asset, bool) {
+	for _, id := range append([]string{expectedAsset.ID}, expectedAsset.FallbackIDs...) {
+		for _, a := range actualAssets {
+			if a.Type == expectedAsset.Type && a.ID == id {
+				return a, true
+			}
 		}
 	}
 
-	return false
+	return packages.Asset{}, false
 }
 
 func formatAssetsAsString(assets []packages.Asset) string {
