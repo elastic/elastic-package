@@ -87,6 +87,14 @@ func TestSetManifestGroup(t *testing.T) {
 		assert.Equal(t, "name: member\ngroup: some_group\ntitle: Member\n", string(result))
 	})
 
+	t.Run("quoted name key", func(t *testing.T) {
+		for _, name := range []string{`"name"`, `'name'`} {
+			result, err := setManifestGroup([]byte(name+": member\ntitle: Member\n"), "some_group")
+			require.NoError(t, err, "name key %s", name)
+			assert.Equal(t, name+": member\ngroup: some_group\ntitle: Member\n", string(result))
+		}
+	})
+
 	t.Run("manifest without name, empty or not a mapping fails", func(t *testing.T) {
 		for _, manifest := range []string{"title: No name\nversion: 0.1.0\n", "", "\n", "- name\n- title\n"} {
 			_, err := setManifestGroup([]byte(manifest), "some_group")

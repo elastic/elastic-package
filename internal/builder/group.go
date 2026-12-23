@@ -102,8 +102,10 @@ func setManifestGroup(manifest []byte, group string) ([]byte, error) {
 		return nil, fmt.Errorf("package manifest sets group %q, but the package is in the group directory %q", fields.Group, group)
 	}
 
+	// Compare the key value: the key string keeps the quotes of a quoted key.
 	nameIndex := slices.IndexFunc(root.Values, func(kv *ast.MappingValueNode) bool {
-		return kv.Key.String() == "name"
+		key, ok := kv.Key.(*ast.StringNode)
+		return ok && key.Value == "name"
 	})
 	if nameIndex < 0 {
 		return nil, errors.New("package manifest has no name field")
