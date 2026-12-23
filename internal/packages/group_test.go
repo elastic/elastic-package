@@ -35,9 +35,10 @@ func mixedGroupAndPackageDir(t *testing.T) string {
 
 func TestFindParentGroup(t *testing.T) {
 	cases := []struct {
-		title       string
-		packageRoot string
-		groupRoot   string // empty when no group is expected
+		title          string
+		repositoryRoot string // the repository when empty
+		packageRoot    string
+		groupRoot      string // empty when no group is expected
 	}{
 		{
 			title:       "integration member",
@@ -57,12 +58,27 @@ func TestFindParentGroup(t *testing.T) {
 			title:       "only the direct parent is checked",
 			packageRoot: filepath.Join(groupFixture, "nginx_grouped", "data_stream", "access"),
 		},
+		{
+			title:          "group at the repository root",
+			repositoryRoot: groupFixture,
+			packageRoot:    filepath.Join(groupFixture, "nginx_grouped"),
+			groupRoot:      groupFixture,
+		},
+		{
+			title:          "package at the repository root is not in a group",
+			repositoryRoot: filepath.Join(groupFixture, "nginx_grouped"),
+			packageRoot:    filepath.Join(groupFixture, "nginx_grouped"),
+		},
 	}
 
 	// Package roots are relative: FindParentGroup returns an absolute group root.
 	for _, c := range cases {
 		t.Run(c.title, func(t *testing.T) {
-			groupRoot, found, err := FindParentGroup(c.packageRoot)
+			repositoryRoot := c.repositoryRoot
+			if repositoryRoot == "" {
+				repositoryRoot = "../.."
+			}
+			groupRoot, found, err := FindParentGroup(repositoryRoot, c.packageRoot)
 			require.NoError(t, err)
 			assert.Equal(t, c.groupRoot != "", found)
 			if c.groupRoot != "" {
@@ -78,7 +94,7 @@ func TestFindParentGroup(t *testing.T) {
 		member := filepath.Join(parent, "member")
 		require.NoError(t, os.Mkdir(member, 0o755))
 
-		groupRoot, found, err := FindParentGroup(member)
+		groupRoot, found, err := FindParentGroup(parent, member)
 		require.NoError(t, err)
 		assert.False(t, found)
 		assert.Empty(t, groupRoot)

@@ -236,6 +236,22 @@ func TestCopyGroupFiles(t *testing.T) {
 	})
 }
 
+func TestIncludeGroupPackageAtRepositoryRoot(t *testing.T) {
+	// The group directory is outside the repository, so it is ignored.
+	packageRoot, err := filepath.Abs("../../test/packages/groups/nginx_grouped/nginx_grouped")
+	require.NoError(t, err)
+	buildPackageRoot := copyMemberToBuildDir(t, packageRoot)
+
+	require.NoError(t, includeGroup(openRoot(t, packageRoot), packageRoot, buildPackageRoot))
+
+	source, err := os.ReadFile(filepath.Join(packageRoot, "manifest.yml"))
+	require.NoError(t, err)
+	built, err := os.ReadFile(filepath.Join(buildPackageRoot, "manifest.yml"))
+	require.NoError(t, err)
+	assert.Equal(t, string(source), string(built))
+	assert.NoFileExists(t, filepath.Join(buildPackageRoot, "group.yml"))
+}
+
 // buildFromRepository builds the package at packageRoot, a path relative to
 // this directory, with the repository as root and validation enabled. The
 // build directory is a temporary one under the repository's build directory:

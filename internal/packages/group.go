@@ -18,16 +18,27 @@ const GroupDefinitionFile = "group.yml"
 
 // FindParentGroup returns the root of the group the package at packageRoot
 // belongs to. Only the direct parent of packageRoot is checked: it is the group
-// root when it is a group directory (see IsGroupDirectory). The returned group
-// root is an absolute path.
-func FindParentGroup(packageRoot string) (string, bool, error) {
+// root when it is a group directory (see IsGroupDirectory) inside
+// repositoryRoot, or repositoryRoot itself. The returned group root is an
+// absolute path.
+func FindParentGroup(repositoryRoot, packageRoot string) (string, bool, error) {
+	absRepositoryRoot, err := filepath.Abs(repositoryRoot)
+	if err != nil {
+		return "", false, fmt.Errorf("resolving absolute path of %q failed: %w", repositoryRoot, err)
+	}
 	absPackageRoot, err := filepath.Abs(packageRoot)
 	if err != nil {
 		return "", false, fmt.Errorf("resolving absolute path of %q failed: %w", packageRoot, err)
 	}
 
+	// A group directory outside the repository is not the group of its packages,
+	// as for a package at the root of the repository.
 	parent := filepath.Dir(absPackageRoot)
-	if parent == absPackageRoot {
+	rel, err := filepath.Rel(absRepositoryRoot, parent)
+	if err != nil {
+		return "", false, fmt.Errorf("locating %q in the repository failed: %w", parent, err)
+	}
+	if !filepath.IsLocal(rel) {
 		return "", false, nil
 	}
 

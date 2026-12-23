@@ -27,7 +27,7 @@ import (
 // its icons. The group directory is read through a root opened on it inside
 // repositoryRoot. Packages that are not in a group are left unchanged.
 func includeGroup(repositoryRoot *os.Root, packageRoot, buildPackageRoot string) error {
-	groupDir, found, err := packages.FindParentGroup(packageRoot)
+	groupDir, found, err := packages.FindParentGroup(repositoryRoot.Name(), packageRoot)
 	if err != nil {
 		return fmt.Errorf("looking for the package group failed: %w", err)
 	}

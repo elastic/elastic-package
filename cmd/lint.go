@@ -123,11 +123,17 @@ func validateSourceCommandAction(cmd *cobra.Command, args []string) error {
 // validateGroupCommandAction validates the group the package belongs to, if any.
 // The package's validation.yml does not apply to the group.
 func validateGroupCommandAction(cmd *cobra.Command, args []string) error {
+	repositoryRoot, err := files.FindRepositoryRoot()
+	if err != nil {
+		return fmt.Errorf("locating repository root failed: %w", err)
+	}
+	defer repositoryRoot.Close()
+
 	packageRoot, err := packages.FindPackageRoot()
 	if err != nil {
 		return fmt.Errorf("locating package root failed: %w", err)
 	}
-	groupRoot, found, err := packages.FindParentGroup(packageRoot)
+	groupRoot, found, err := packages.FindParentGroup(repositoryRoot.Name(), packageRoot)
 	if err != nil {
 		return fmt.Errorf("looking for the package group failed: %w", err)
 	}
