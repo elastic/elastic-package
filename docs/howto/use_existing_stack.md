@@ -103,9 +103,16 @@ you can follow the instructions described in this document.
 First you need to ensure that Elasticsearch and Kibana are listening on all
 interfaces, so containers can connect:
 ```sh
-yarn es snapshot --license trial -E network.host=0.0.0.0 -E discovery.type=single-node
-yarn start --host 0.0.0.0
+pnpm es snapshot --license trial -E network.host=0.0.0.0 -E discovery.type=single-node
+pnpm start --host 0.0.0.0
 ```
+
+> **Note:** Kibana moved its package manager from Yarn to pnpm
+> ([elastic/kibana#284611](https://github.com/elastic/kibana/pull/284611), merged
+> on September 9, 2026, and backported to the 8.19, 9.4 and 9.5 branches on
+> September 14, 2026). These commands previously used `yarn` (`yarn es snapshot ...`
+> and `yarn start ...`), which was required before that change. If you are working
+> with an older Kibana checkout that still uses Yarn, replace `pnpm` with `yarn`.
 
 Take note of the address logged when starting kibana, on this document we are
 assuming that it is `http://localhost:5601/xyz`.
