@@ -34,6 +34,8 @@ When the package declares required input packages ("requires.input" in manifest.
 
 If a required input package declares a "data_stream.dataset" var, it is dropped from the bundled data stream vars: an integration fixes its dataset by data stream name, so this var must not be left user-configurable. If the integration needs to declare "data_stream.dataset" itself, it can: either promoted to the input level ("policy_templates[].inputs[].vars"), or directly on the data stream. Both are bundled normally, and if both are declared, Fleet's usual variable-scope precedence applies at policy-render time, with the data-stream-level value taking precedence over the input-level one.
 
+When the package is in a package group directory (a directory with a "group.yml" file), the build sets the "group" field in the built manifest and copies "group.yml" and its icons into the built package. For details on package groups, see the [HOWTO guide](https://github.com/elastic/elastic-package/blob/main/docs/howto/package_groups.md).
+
 For details on how to enable dependency management, see the [HOWTO guide](https://github.com/elastic/elastic-package/blob/main/docs/howto/dependency_management.md).`
 
 func setupBuildCommand() *cobraext.Command {

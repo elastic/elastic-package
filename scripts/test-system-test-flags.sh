@@ -5,6 +5,7 @@ SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 set -euxo pipefail
 
 source "${SCRIPT_DIR}/stack_helpers.sh"
+source "${SCRIPT_DIR}/package_helpers.sh"
 
 cleanup() {
     local r=$?
@@ -51,7 +52,7 @@ cleanup() {
     fi
 
     # Clean used resources
-    for d in test/packages/*/*/; do
+    for d in $(list_package_dirs test/packages/*/*/); do
         elastic-package clean -C "$d" -v
     done
 

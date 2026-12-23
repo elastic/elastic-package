@@ -82,6 +82,8 @@ Test packages live in `test/packages/`, grouped by how CI runs them:
 - `other/`: the packages run one after another in a single CI step.
 - `false_positives/`: packages whose tests must fail, with the expected failures in
   `<package>.expected_errors`.
+- `groups/`: package group directories with their member packages. CI checks each group directory,
+  and checks and tests each member.
 - `benchmarks/`, `composable/`, `with-kind/`, `with-logstash/`, `with-custom-agent/`: the
   scenarios their names describe.
 

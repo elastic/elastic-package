@@ -418,12 +418,23 @@ func FindPackageRoot() (string, error) {
 
 var (
 	ErrPackageRootNotFound = errors.New("package root not found")
+	ErrGroupDirectory      = errors.New("group directory is not a package")
 )
 
 // FindPackageRootFrom finds and returns the path to the root folder of a package from a given directory.
+// It fails with ErrGroupDirectory when fromDir is the root of a group of packages,
+// and with ErrPackageRootNotFound when no package root is found.
 //
 // - fromDir should be an absolute path to a directory.
 func FindPackageRootFrom(fromDir string) (string, error) {
+	isGroup, err := IsGroupDirectory(fromDir)
+	if err != nil {
+		return "", fmt.Errorf("checking group directory failed: %w", err)
+	}
+	if isGroup {
+		return "", fmt.Errorf("%w (path: %s), run the command from one of its member packages", ErrGroupDirectory, fromDir)
+	}
+
 	// VolumeName() will return something like "C:" in Windows, and "" in other OSs
 	// rootDir will be something like "C:\" in Windows, and "/" everywhere else.
 	rootDir := filepath.VolumeName(fromDir) + string(filepath.Separator)

@@ -4,6 +4,7 @@ SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
 source "${SCRIPT_DIR}/stack_parameters.sh"
 source "${SCRIPT_DIR}/stack_helpers.sh"
+source "${SCRIPT_DIR}/package_helpers.sh"
 
 set -euxo pipefail
 
@@ -68,7 +69,7 @@ cleanup() {
   fi
 
   # Clean used resources
-  for d in test/packages/${PACKAGE_TEST_TYPE}/${PACKAGE_UNDER_TEST}/; do
+  for d in $(list_package_dirs test/packages/${PACKAGE_TEST_TYPE}/${PACKAGE_UNDER_TEST}/); do
     elastic-package clean -C "$d" -v
   done
 
@@ -134,8 +135,18 @@ run_pipeline_benchmark() {
 }
 
 
-# Build/check packages
+# Check package groups: a group directory is not a package, check only lints it.
+# Checking a member also lints its group, but this is the only CI run of check
+# from a group directory.
 for d in test/packages/${PACKAGE_TEST_TYPE}/${PACKAGE_UNDER_TEST}/; do
+  if is_package_group "$d"; then
+    echo "--- Checking package group ${d}"
+    elastic-package check -C "$d" -v
+  fi
+done
+
+# Build/check packages
+for d in $(list_package_dirs test/packages/${PACKAGE_TEST_TYPE}/${PACKAGE_UNDER_TEST}/); do
   echo "--- Checking package ${d}"
   elastic-package check -C "$d" -v
 done
@@ -181,7 +192,7 @@ if [ "${PACKAGE_TEST_TYPE}" == "with-kind" ]; then
 fi
 
 # Run package tests
-for d in test/packages/${PACKAGE_TEST_TYPE}/${PACKAGE_UNDER_TEST}/; do
+for d in $(list_package_dirs test/packages/${PACKAGE_TEST_TYPE}/${PACKAGE_UNDER_TEST}/); do
   package_to_test=$(basename "${d}")
 
   if [ "${PACKAGE_TEST_TYPE}" == "benchmarks" ]; then

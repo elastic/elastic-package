@@ -30,7 +30,7 @@ func scriptFixture(t *testing.T) string {
 		t.Skip("bash is unavailable")
 	}
 	root := t.TempDir()
-	for _, name := range []string{"stack_parameters.sh", "stack_helpers.sh", "test-check-packages.sh", "test-build-install-zip.sh", "test-build-install-zip-file.sh"} {
+	for _, name := range []string{"stack_parameters.sh", "stack_helpers.sh", "package_helpers.sh", "test-check-packages.sh", "test-build-install-zip.sh", "test-build-install-zip-file.sh"} {
 		contents, err := os.ReadFile(name)
 		require.NoError(t, err)
 		writeScriptFile(t, root, "scripts/"+name, string(contents))
@@ -91,10 +91,15 @@ func writeScriptFile(t *testing.T, root, name, contents string) {
 
 func runScript(t *testing.T, root, name string, args ...string) string {
 	t.Helper()
+	return runScriptWithType(t, root, "parallel", name, args...)
+}
+
+func runScriptWithType(t *testing.T, root, packageTestType, name string, args ...string) string {
+	t.Helper()
 	cmd := exec.Command("bash", append([]string{"scripts/" + name}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"PACKAGE_TEST_TYPE=parallel", "PACKAGE_UNDER_TEST=*", "SERVERLESS=false")
+		"PACKAGE_TEST_TYPE="+packageTestType, "PACKAGE_UNDER_TEST=*", "SERVERLESS=false")
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	contents, err := os.ReadFile(filepath.Join(root, "calls.log"))
@@ -208,4 +213,29 @@ add_bin_path() { :; }
 	tools, err := os.ReadFile(filepath.Join(root, "tools.log"))
 	require.NoError(t, err)
 	assert.Equal(t, "go\ndocker\ncompose\nyq\n", string(tools))
+}
+
+// A group directory is not a package: the group is only checked, and its
+// member packages are checked, tested and cleaned.
+func TestCheckPackagesGroups(t *testing.T) {
+	root := scriptFixture(t)
+	writeScriptFile(t, root, "test/packages/groups/a_group/group.yml", "title: A group\n")
+	writeScriptFile(t, root, "test/packages/groups/a_group/img/group_a_group.svg", "<svg/>\n")
+	for _, member := range []string{"first", "second"} {
+		writeScriptFile(t, root, "test/packages/groups/a_group/"+member+"/manifest.yml", "name: "+member+"\n")
+	}
+
+	calls := runScriptWithType(t, root, "groups", "test-check-packages.sh")
+
+	assert.Contains(t, calls, "check -C test/packages/groups/a_group/ -v\n")
+	for _, member := range []string{"first", "second"} {
+		dir := "test/packages/groups/a_group/" + member + "/"
+		assert.Contains(t, calls, "check -C "+dir+" -v\n")
+		assert.Contains(t, calls, "test -C "+dir+" -v")
+		assert.Contains(t, calls, "clean -C "+dir+" -v\n")
+	}
+	for _, command := range []string{"test", "clean"} {
+		assert.NotContains(t, calls, command+" -C test/packages/groups/a_group/ ")
+	}
+	assert.NotContains(t, calls, "-C test/packages/groups/a_group/img/")
 }

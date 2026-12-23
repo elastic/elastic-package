@@ -1,0 +1,28 @@
+format_version: 1.0.0
+name: nginx_grouped
+title: Nginx
+version: 999.999.999
+license: basic
+description: Collect access logs from Nginx HTTP servers with Elastic Agent.
+type: integration
+categories:
+  - web
+  - security
+release: ga
+conditions:
+  kibana.version: "^7.14.0 || ^8.0.0"
+icons:
+  - src: /img/logo_nginx.svg
+    title: logo nginx
+    size: 32x32
+    type: image/svg+xml
+policy_templates:
+  - name: nginx
+    title: Nginx logs
+    description: Collect logs from Nginx instances
+    inputs:
+      - type: logfile
+        title: Collect logs from Nginx instances
+        description: Collecting Nginx access logs
+owner:
+  github: elastic/integrations

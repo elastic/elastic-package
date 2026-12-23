@@ -1,0 +1,10 @@
+# Manifest whose name key is not the first one.
+format_version: 3.6.0
+title: Name not first
+# The package name.
+name: name_not_first
+version: 0.1.0 # inline comment
+type: input
+owner:
+  github: elastic/ecosystem
+  type: elastic
