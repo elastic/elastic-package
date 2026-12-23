@@ -13,13 +13,13 @@ read_buffer: '{{read_buffer}}'
 {{#if internal_networks}}
 internal_networks:
 {{#each internal_networks as |network|}}
-- {{network}}
+- {{escape_string network}}
 {{/each}}
 {{/if}}
 {{#if custom_definitions}}
 custom_definitions:
 {{#each custom_definitions as |def|}}
-- '{{def}}'
+- {{escape_string def}}
 {{/each}}
 {{/if}}
 {{#if detect_sequence_reset}}
@@ -29,7 +29,7 @@ detect_sequence_reset: {{detect_sequence_reset}}
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event

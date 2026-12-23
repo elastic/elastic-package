@@ -1,11 +1,11 @@
 {{#if project_id}}
-project_id: {{project_id}}
+project_id: {{escape_string project_id}}
 {{/if}}
 {{#if topic}}
-topic: {{topic}}
+topic: {{escape_string topic}}
 {{/if}}
 {{#if subscription_name}}
-subscription.name: {{subscription_name}}
+subscription.name: {{escape_string subscription_name}}
 {{/if}}
 {{#if subscription_create}}
 subscription.create: {{subscription_create}}
@@ -17,19 +17,19 @@ subscription.num_goroutines: {{subscription_num_goroutines}}
 subscription.max_outstanding_messages: {{subscription_max_outstanding_messages}}
 {{/if}}
 {{#if credentials_file}}
-credentials_file: {{credentials_file}}
+credentials_file: {{escape_string credentials_file}}
 {{/if}}
 {{#if credentials_json}}
-credentials_json: '{{credentials_json}}'
+credentials_json: {{escape_string credentials_json}}
 {{/if}}
 {{#if alternative_host}}
-alternative_host: {{alternative_host}}
+alternative_host: {{escape_string alternative_host}}
 {{/if}}
 
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event

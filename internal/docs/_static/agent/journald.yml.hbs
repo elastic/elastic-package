@@ -3,7 +3,7 @@ condition: ${host.platform} == 'linux'
 {{#if paths}}
 paths:
 {{#each paths as |path i|}}
-  - {{path}}
+  - {{escape_string path}}
 {{/each}}
 {{/if}}
 {{#if backoff}}
@@ -39,13 +39,13 @@ transports:
 {{#if include_matches}}
 include_matches:
 {{#each include_matches as |match i|}}
-  - {{match}}
+  - {{escape_string match}}
 {{/each}}
 {{/if}}
 {{#if tags.length}}
 tags:
 {{#each tags as |tag|}}
-- {{tag}}
+- {{escape_string tag}}
 {{/each}}
 {{#if preserve_original_event}}
 - preserve_original_event
