@@ -323,11 +323,5 @@ func (r tester) isDataStreamUsingOTelCollectorInput(manifest *packages.PackageMa
 		}
 	}
 
-	inputName := dsManifest.Streams[0].Input
-	for _, pt := range manifest.PolicyTemplates {
-		if input := pt.FindInput(inputName); input != nil {
-			return input.Type == "otelcol", nil
-		}
-	}
-	return false, nil
+	return dsManifest.UsesOTelCollectorInput(manifest), nil
 }

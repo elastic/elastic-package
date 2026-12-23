@@ -60,6 +60,12 @@ type Asset struct {
 	// These fields are not expected to be part of responses from APIs
 	DataStream string `json:"-"`
 	SourcePath string `json:"-"`
+
+	// FallbackIDs are other IDs the asset can have when installed by a stack that names it
+	// differently. The ID is the name expected in current stacks.
+	// TODO: Remove the fallbacks once all supported stacks name the index templates of OTel data
+	// streams with the ".otel" suffix. Tracked in https://github.com/elastic/ingest-dev/issues/11110.
+	FallbackIDs []string `json:"-"`
 }
 
 // String method returns a string representation of the asset
@@ -68,13 +74,16 @@ func (asset Asset) String() string {
 }
 
 // LoadPackageAssets parses the package contents and returns a list of assets defined by the package.
-func LoadPackageAssets(packageRoot string) ([]Asset, error) {
+// otelDataStreams are the names of the data streams that use the otelcol input, see
+// DataStreamsUsingOTelCollectorInput. The index templates of these data streams are expected with
+// the ".otel" suffix, and also without it for stacks that don't add it yet.
+func LoadPackageAssets(packageRoot string, otelDataStreams map[string]bool) ([]Asset, error) {
 	assets, err := loadKibanaAssets(packageRoot)
 	if err != nil {
 		return nil, fmt.Errorf("could not load kibana assets: %w", err)
 	}
 
-	a, err := loadElasticsearchAssets(packageRoot)
+	a, err := loadElasticsearchAssets(packageRoot, otelDataStreams)
 	if err != nil {
 		return a, fmt.Errorf("could not load elasticsearch assets: %w", err)
 	}
@@ -119,7 +128,7 @@ func loadKibanaAssets(packageRoot string) ([]Asset, error) {
 	return assets, nil
 }
 
-func loadElasticsearchAssets(packageRoot string) ([]Asset, error) {
+func loadElasticsearchAssets(packageRoot string, otelDataStreams map[string]bool) ([]Asset, error) {
 	packageManifestPath := filepath.Join(packageRoot, PackageManifestFile)
 	pkgManifest, err := ReadPackageManifest(packageManifestPath)
 	if err != nil {
@@ -138,12 +147,14 @@ func loadElasticsearchAssets(packageRoot string) ([]Asset, error) {
 			return nil, fmt.Errorf("reading data stream manifest failed: %w", err)
 		}
 
-		indexTemplateName := dsManifest.IndexTemplateName(pkgManifest.Name)
-
+		usesOTel := otelDataStreams[dsManifest.Name]
 		asset := Asset{
-			ID:         indexTemplateName,
+			ID:         dsManifest.IndexTemplateName(pkgManifest.Name, usesOTel),
 			Type:       AssetTypeElasticsearchIndexTemplate.typeName,
 			DataStream: dsManifest.Name,
+		}
+		if usesOTel {
+			asset.FallbackIDs = []string{dsManifest.IndexTemplateName(pkgManifest.Name, false)}
 		}
 		assets = append(assets, asset)
 

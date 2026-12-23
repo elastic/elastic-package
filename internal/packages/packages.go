@@ -32,6 +32,13 @@ const (
 	// DataStreamManifestFile is the name of the data stream's manifest file.
 	DataStreamManifestFile = "manifest.yml"
 
+	// OTelCollectorInputType is the type of the inputs that run the OpenTelemetry Collector.
+	OTelCollectorInputType = "otelcol"
+
+	// OTelIndexTemplateSuffix is the suffix of the name of the index templates installed for data
+	// streams that use the otelcol input.
+	OTelIndexTemplateSuffix = ".otel"
+
 	defaultPipelineName = "default"
 
 	dataStreamTypeLogs       = "logs"
@@ -856,12 +863,79 @@ func (dsm *DataStreamManifest) GetPipelineNameOrDefault() string {
 // for this data stream.
 // The template name starts with dot "." if the datastream is hidden which is consistent with kibana implementation
 // https://github.com/elastic/kibana/blob/3955d0dc819fec03f68cd1d931f64da8472e34b2/x-pack/plugins/fleet/server/services/epm/elasticsearch/index.ts#L14
-func (dsm *DataStreamManifest) IndexTemplateName(pkgName string) string {
+//
+// When usesOTel is true, the data stream uses the otelcol input, and Kibana names its index template
+// with the ".otel" suffix so it doesn't collide with the template of an ECS data stream with the same
+// dataset. Kibana doesn't add the dot prefix to the name of hidden OTel data streams.
+// Use DataStreamManifest.UsesOTelCollectorInput to know if a data stream uses the otelcol input.
+func (dsm *DataStreamManifest) IndexTemplateName(pkgName string, usesOTel bool) string {
+	if usesOTel {
+		return fmt.Sprintf("%s-%s%s", dsm.Type, dsm.datasetOrDefault(pkgName), OTelIndexTemplateSuffix)
+	}
+	return fmt.Sprintf("%s%s-%s", dsm.indexTemplateNamePrefix(), dsm.Type, dsm.datasetOrDefault(pkgName))
+}
+
+// datasetOrDefault returns the dataset of the data stream, or {pkgName}.{name} if it is not set.
+func (dsm *DataStreamManifest) datasetOrDefault(pkgName string) string {
 	if dsm.Dataset == "" {
-		return fmt.Sprintf("%s%s-%s.%s", dsm.indexTemplateNamePrefix(), dsm.Type, pkgName, dsm.Name)
+		return fmt.Sprintf("%s.%s", pkgName, dsm.Name)
+	}
+	return dsm.Dataset
+}
+
+// UsesOTelCollectorInput returns true if the data stream uses the otelcol input type or sets
+// use_otel_suffix, which is only allowed on data streams without inputs. For input packages the
+// singular PolicyTemplate.Input field is checked directly.
+// Composable integration packages only have their input types resolved in the built package, so
+// the manifests of a built package are expected for them.
+func (dsm *DataStreamManifest) UsesOTelCollectorInput(pkgManifest *PackageManifest) bool {
+	// Input packages expose the input type directly in the singular Input field.
+	if slices.ContainsFunc(pkgManifest.PolicyTemplates, func(t PolicyTemplate) bool {
+		return t.Input == OTelCollectorInputType
+	}) {
+		return true
+	}
+	if dsm.UseOtelSuffix {
+		return true
+	}
+	if len(dsm.Streams) == 0 {
+		return false
 	}
 
-	return fmt.Sprintf("%s%s-%s", dsm.indexTemplateNamePrefix(), dsm.Type, dsm.Dataset)
+	inputName := dsm.Streams[0].Input
+	for _, pt := range pkgManifest.PolicyTemplates {
+		if input := pt.FindInput(inputName); input != nil {
+			return input.Type == OTelCollectorInputType
+		}
+	}
+	return false
+}
+
+// DataStreamsUsingOTelCollectorInput returns the names of the data streams of the package in
+// packageRoot that use the otelcol input. The package root of a built package is expected so that
+// the input types of composable integration packages are resolved.
+func DataStreamsUsingOTelCollectorInput(packageRoot string) (map[string]bool, error) {
+	pkgManifest, err := ReadPackageManifestFromPackageRoot(packageRoot)
+	if err != nil {
+		return nil, fmt.Errorf("reading package manifest failed: %w", err)
+	}
+
+	dsManifestPaths, err := filepath.Glob(filepath.Join(packageRoot, "data_stream", "*", DataStreamManifestFile))
+	if err != nil {
+		return nil, fmt.Errorf("could not read data stream manifest file paths: %w", err)
+	}
+
+	otelDataStreams := make(map[string]bool)
+	for _, dsManifestPath := range dsManifestPaths {
+		dsManifest, err := ReadDataStreamManifest(dsManifestPath)
+		if err != nil {
+			return nil, fmt.Errorf("reading data stream manifest failed: %w", err)
+		}
+		if dsManifest.UsesOTelCollectorInput(pkgManifest) {
+			otelDataStreams[dsManifest.Name] = true
+		}
+	}
+	return otelDataStreams, nil
 }
 
 func (dsm *DataStreamManifest) indexTemplateNamePrefix() string {

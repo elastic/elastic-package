@@ -41,3 +41,46 @@ func TestLoadAlertRuleTemplateAssetsWithoutID(t *testing.T) {
 	_, err := loadKibanaAssets(root)
 	require.ErrorContains(t, err, "empty asset ID")
 }
+
+func TestLoadPackageAssetsOTelIndexTemplates(t *testing.T) {
+	root := t.TempDir()
+	writeFile := func(path, content string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	}
+	writeFile("manifest.yml", "name: pkg\nversion: 0.0.1\ntype: integration\n")
+	writeFile("data_stream/ecs/manifest.yml", "title: ECS\ntype: logs\n")
+	writeFile("data_stream/otel/manifest.yml", "title: OTel\ntype: logs\n")
+
+	indexTemplates := func(assets []Asset) map[string]Asset {
+		result := make(map[string]Asset)
+		for _, asset := range assets {
+			if asset.Type == AssetTypeElasticsearchIndexTemplate.typeName {
+				result[asset.DataStream] = asset
+			}
+		}
+		return result
+	}
+
+	t.Run("without otel data streams", func(t *testing.T) {
+		assets, err := LoadPackageAssets(root, nil)
+		require.NoError(t, err)
+		templates := indexTemplates(assets)
+		require.Equal(t, "logs-pkg.ecs", templates["ecs"].ID)
+		require.Empty(t, templates["ecs"].FallbackIDs)
+		require.Equal(t, "logs-pkg.otel", templates["otel"].ID)
+		require.Empty(t, templates["otel"].FallbackIDs)
+	})
+
+	t.Run("with otel data streams", func(t *testing.T) {
+		assets, err := LoadPackageAssets(root, map[string]bool{"otel": true})
+		require.NoError(t, err)
+		templates := indexTemplates(assets)
+		require.Equal(t, "logs-pkg.ecs", templates["ecs"].ID)
+		require.Empty(t, templates["ecs"].FallbackIDs)
+		require.Equal(t, "logs-pkg.otel.otel", templates["otel"].ID)
+		require.Equal(t, []string{"logs-pkg.otel"}, templates["otel"].FallbackIDs)
+	})
+}
