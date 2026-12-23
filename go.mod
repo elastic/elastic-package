@@ -21,7 +21,7 @@ require (
 	github.com/elastic/go-ucfg v0.9.3
 	github.com/elastic/package-spec/v3 v3.7.2
 	github.com/fatih/color v1.19.0
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/gobwas/glob v1.1.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gomarkdown/markdown v0.0.0-20260614204949-e08cff860f76
