@@ -29,7 +29,13 @@ type ContainerDescription struct {
 		Image  string
 		Labels ConfigLabels
 	}
-	ID    string
+	ID              string
+	NetworkSettings struct {
+		// Ports are the ports of the host where the ports of a running container are published.
+		Ports map[string][]struct {
+			HostPort string
+		}
+	}
 	State struct {
 		Status   string
 		ExitCode int
