@@ -1,0 +1,12 @@
+title: Test group
+description: Group used in tests.
+icons:
+  - src: /img/group_logo.svg
+    title: Group logo
+    size: 32x32
+    type: image/svg+xml
+  - src: /img/group_logo.svg
+    title: Group logo for dark mode
+    size: 32x32
+    type: image/svg+xml
+    dark_mode: true

@@ -125,7 +125,8 @@ func setManifestGroup(manifest []byte, group string) ([]byte, error) {
 // copyGroupFiles copies the group definition file and the icons it declares
 // from groupRoot into buildRoot, at the same paths. Files are read through
 // groupRoot, so paths and symlinks resolving outside the group fail. A file
-// that already exists in buildRoot is an error, even if it is identical.
+// that already exists in buildRoot is an error, even if it is identical, and so
+// is an icon path listed more than once.
 func copyGroupFiles(groupRoot, buildRoot *os.Root) error {
 	definition, err := groupRoot.ReadFile(packages.GroupDefinitionFile)
 	if err != nil {
@@ -143,11 +144,17 @@ func copyGroupFiles(groupRoot, buildRoot *os.Root) error {
 	if err := writeNewFile(buildRoot, packages.GroupDefinitionFile, definition); err != nil {
 		return fmt.Errorf("copying %q failed: %w", packages.GroupDefinitionFile, err)
 	}
+	copied := make(map[string]bool, len(group.Icons))
 	for _, icon := range group.Icons {
 		if icon.Src == "" {
 			return fmt.Errorf("group icon in %q has no src", packages.GroupDefinitionFile)
 		}
 		name := filepath.FromSlash(strings.TrimPrefix(icon.Src, "/"))
+		// Reported here, as writeNewFile would blame a package file instead.
+		if copied[name] {
+			return fmt.Errorf("group icon %q is listed more than once in %q", icon.Src, packages.GroupDefinitionFile)
+		}
+		copied[name] = true
 		content, err := groupRoot.ReadFile(name)
 		if err != nil {
 			return fmt.Errorf("copying group icon %q failed: %w", icon.Src, err)

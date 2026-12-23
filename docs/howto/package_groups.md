@@ -68,6 +68,13 @@ Error: building package failed: including group (path: <group directory>) failed
 To avoid this, give the group icons names that the members don't use, such as
 `img/group_<group>.svg`.
 
+Each icon `src` can be listed only once in `group.yml`, even for entries that differ in other
+fields such as `dark_mode`. Otherwise the build fails:
+
+```
+Error: building package failed: including group (path: <group directory>) failed: group icon "/img/group_nginx_grouped.svg" is listed more than once in "group.yml"
+```
+
 ## Linting and checking
 
 `elastic-package lint` and `elastic-package check` run from a member package also validate its

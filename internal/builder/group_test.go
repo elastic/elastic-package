@@ -204,6 +204,11 @@ func TestCopyGroupFiles(t *testing.T) {
 			errContains: []string{`"/img/logo_member.svg"`, "already exists"},
 		},
 		{
+			title:       "icon src listed more than once",
+			groupDir:    "testdata/groups/duplicate_icon",
+			errContains: []string{`"/img/group_logo.svg"`, "listed more than once"},
+		},
+		{
 			title:       "missing icon",
 			groupDir:    "testdata/groups/missing_icon",
 			errContains: []string{`"/img/missing.svg"`},
