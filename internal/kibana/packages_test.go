@@ -159,6 +159,9 @@ func TestSupportsLogsDBColumnar(t *testing.T) {
 		{number: "9.6.3", expected: false},
 		{number: "9.7.0", expected: true},
 		{number: "9.7.0", snapshot: true, expected: true},
+		{number: "9.7.0-SNAPSHOT", expected: true},
+		{number: "9.7.0-rc1", expected: true},
+		{number: "9.6.99", expected: false},
 		{number: "10.0.0", expected: true},
 		{number: "", expected: true},
 	}

@@ -1282,9 +1282,9 @@ func TestSetLogsDBColumnarUnsupportedKibana(t *testing.T) {
 }
 
 func TestCheckLogsDBColumnarIndexModeWaitsForPendingRollover(t *testing.T) {
-	old := logsdbWriterPollInterval
-	logsdbWriterPollInterval = time.Millisecond
-	t.Cleanup(func() { logsdbWriterPollInterval = old })
+	oldInterval, oldTimeout := logsdbWriterPollInterval, logsdbWriterSettleTimeout
+	logsdbWriterPollInterval, logsdbWriterSettleTimeout = time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { logsdbWriterPollInterval, logsdbWriterSettleTimeout = oldInterval, oldTimeout })
 
 	for _, tc := range []struct {
 		name        string
@@ -1310,9 +1310,7 @@ func TestCheckLogsDBColumnarIndexModeWaitsForPendingRollover(t *testing.T) {
 			es, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
 			require.NoError(t, err)
 
-			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-			defer cancel()
-			err = checkLogsDBColumnarIndexMode(ctx, es.API, "logs-nginx.access-ep", true)
+			err = checkLogsDBColumnarIndexMode(t.Context(), es.API, "logs-nginx.access-ep", true)
 			if tc.expectedErr != "" {
 				require.ErrorContains(t, err, tc.expectedErr)
 				return

@@ -1252,6 +1252,9 @@ func (r *tester) hasFixedIndexMode() bool {
 // logsdbWriterPollInterval is the wait between data stream reads while a lazy rollover is pending.
 var logsdbWriterPollInterval = time.Second
 
+// logsdbWriterSettleTimeout bounds how long a pending lazy rollover is waited for.
+var logsdbWriterSettleTimeout = 30 * time.Second
+
 // A rollover keeps old generations readable; only the settled current writer must match.
 func checkLogsDBColumnarIndexMode(ctx context.Context, api *elasticsearch.API, dataStream string, enabled bool) error {
 	if dataStreamDataType(dataStream) != "logs" {
@@ -1260,8 +1263,7 @@ func checkLogsDBColumnarIndexMode(ctx context.Context, api *elasticsearch.API, d
 
 	// Fleet can leave a lazy rollover pending (for example after a reinstall); the next write
 	// settles it. Keep reading while it is pending, and report the last state otherwise.
-	const settleTimeout = 30 * time.Second
-	deadline := time.Now().Add(settleTimeout)
+	deadline := time.Now().Add(logsdbWriterSettleTimeout)
 	for {
 		err := readLogsDBWriter(ctx, api, dataStream, enabled)
 		if !errors.Is(err, errLogsDBWriterPending) || time.Now().After(deadline) {

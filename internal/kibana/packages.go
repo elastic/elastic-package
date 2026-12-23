@@ -284,7 +284,8 @@ func (c *Client) GetPackage(ctx context.Context, name string) (*FleetPackage, er
 }
 
 // logsdbColumnarMinVersion is the first Kibana version whose Fleet accepts logsdb_columnar.
-var logsdbColumnarMinVersion = semver.MustParse("9.7.0")
+// The -0 prerelease lets 9.7.0 snapshots, betas and release candidates through.
+var logsdbColumnarMinVersion = semver.MustParse("9.7.0-0")
 
 // SupportsLogsDBColumnar reports whether Fleet in the connected Kibana can switch an
 // installation to the logsdb_columnar index mode. Returns true for managed Kibana (no version
