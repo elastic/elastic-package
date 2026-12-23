@@ -1,0 +1,6 @@
+title: Access logs
+type: logs
+streams:
+  - input: logfile
+    title: Access logs
+    description: Read Nginx access logs.

@@ -178,8 +178,18 @@ func (c *Client) RemovePackage(ctx context.Context, name, version string) ([]pac
 	return processResults("remove", statusCode, respBody)
 }
 
+type columnarSettings struct {
+	Readiness string `json:"logsdb_columnar"`
+	IndexMode string `json:"index_mode"`
+}
+
 // FleetPackage contains information about a package in Fleet.
 type FleetPackage struct {
+	Elasticsearch columnarSettings `json:"elasticsearch"`
+	DataStreams   []struct {
+		Type          string           `json:"type"`
+		Elasticsearch columnarSettings `json:"elasticsearch"`
+	} `json:"data_streams"`
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Type        string `json:"type"`
@@ -194,7 +204,28 @@ type FleetPackage struct {
 	InstallationInfo *struct {
 		InstalledElasticsearchAssets []packages.Asset `json:"installed_es"`
 		InstalledKibanaAssets        []packages.Asset `json:"installed_kibana"`
+		LogsDBColumnarEnabled        bool             `json:"logsdb_columnar_enabled"`
 	} `json:"installationInfo"`
+}
+
+// CanEnableLogsDBColumnar mirrors the Fleet readiness check for the installed version.
+// A previously saved opt-in can survive an upgrade that no longer allows enabling it.
+func (p *FleetPackage) CanEnableLogsDBColumnar() bool {
+	eligible := false
+	for _, stream := range p.DataStreams {
+		if stream.Type != "logs" || stream.Elasticsearch.IndexMode != "" {
+			continue
+		}
+		eligible = true
+		readiness := stream.Elasticsearch.Readiness
+		if readiness == "" {
+			readiness = p.Elasticsearch.Readiness
+		}
+		if readiness != "opt_in" && readiness != "default" {
+			return false
+		}
+	}
+	return eligible
 }
 
 func (p *FleetPackage) Assets() []packages.Asset {
@@ -250,6 +281,60 @@ func (c *Client) GetPackage(ctx context.Context, name string) (*FleetPackage, er
 	default:
 		return nil, fmt.Errorf("package %s not found in response: %s", name, string(respBody))
 	}
+}
+
+// logsdbColumnarMinVersion is the first Kibana version whose Fleet accepts logsdb_columnar.
+// The -0 prerelease lets 9.7.0 snapshots, betas and release candidates through.
+var logsdbColumnarMinVersion = semver.MustParse("9.7.0-0")
+
+// SupportsLogsDBColumnar reports whether Fleet in the connected Kibana can switch an
+// installation to the logsdb_columnar index mode. Returns true for managed Kibana (no version
+// available) assuming a modern stack.
+func (c *Client) SupportsLogsDBColumnar() bool {
+	if c.semver == nil {
+		return true
+	}
+	return !c.semver.LessThan(logsdbColumnarMinVersion)
+}
+
+// logsdbColumnarRetryInterval is the wait between attempts after a transient Fleet conflict.
+var logsdbColumnarRetryInterval = 5 * time.Second
+
+// SetLogsDBColumnar turns the logsdb_columnar index mode of an installed package on or off.
+// Fleet applies it to the index templates of the package's logs data streams, so data streams
+// created afterwards use it. It requires a Kibana version with logsdb_columnar support.
+func (c *Client) SetLogsDBColumnar(ctx context.Context, name string, enabled bool) error {
+	path := c.epmPackageUrl(name, "")
+	reqBody, err := json.Marshal(map[string]bool{"logsdb_columnar": enabled})
+	if err != nil {
+		return fmt.Errorf("could not encode request: %w", err)
+	}
+	// Fleet answers 409 while another columnar change, its delayed recovery task or an
+	// installation holds the package. Those clear on their own; a 409 that asks for a
+	// reinstall does not.
+	const maxAttempts = 24
+	var (
+		statusCode int
+		respBody   []byte
+	)
+	for attempt := 1; ; attempt++ {
+		statusCode, respBody, err = c.put(ctx, path, reqBody)
+		if err != nil {
+			return fmt.Errorf("could not update package: %w", err)
+		}
+		if statusCode != http.StatusConflict || attempt >= maxAttempts || bytes.Contains(respBody, []byte("Reinstall the package")) {
+			break
+		}
+		select {
+		case <-time.After(logsdbColumnarRetryInterval):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if statusCode != http.StatusOK {
+		return fmt.Errorf("could not set logsdb_columnar to %t for package %s; API status code = %d; response body = %s", enabled, name, statusCode, string(respBody))
+	}
+	return nil
 }
 
 func (c *Client) epmPackageUrl(name, version string) string {

@@ -535,6 +535,7 @@ for system tests.
 | deployer | string|  | Name of the service deployer to setup for this system test. Available values: docker, tf or k8s. |
 | ignore_service_error | boolean | no | If `true`, it will ignore any failures in the deployed test services. Defaults to `false`. |
 | input | string | yes | Input type to test (e.g. logfile, httpjson, etc). Defaults to the input used by the first stream in the data stream manifest. |
+| logsdb_columnar | boolean |  | Set `true` to enable `logsdb_columnar` or `false` to disable it. Omit to inherit the installation choice. See [System testing with the LogsDB columnar index mode](#system-testing-with-the-logsdb-columnar-index-mode). |
 | numeric_keyword_fields | []string |  | List of fields to ignore during validation that are mapped as `keyword` in Elasticsearch, but their JSON data type is a number. |
 | policy_template | string |  | Name of policy template associated with the data stream and input. Required when multiple policy templates include the input being tested. |
 | service | string |  | Name of the service, as defined in the `docker-compose.yml` file, to setup for the test. Defaults to the name of the package in its `manifest.yml` (previous versions used the name of the package folder). |
@@ -993,6 +994,33 @@ A sample workflow would look like:
 - Add the following line (or uncomment if present) `stack.logstash_enabled: true`
 - Run `elastic-package stack up -d -v`
 - Navigate to the package folder in integrations and run `elastic-package test system -v`
+
+### System testing with the LogsDB columnar index mode
+
+Use a build of `elastic-package` with `elasticsearch.logsdb_columnar` support (a `package-spec` release that includes elastic/package-spec#1325) and a stack with Fleet's
+**Columnar index mode** switch. The switch applies to the whole installation. Every logs stream
+without a fixed `index_mode` must be ready before Fleet can enable it.
+
+Packages declare whether their logs data streams are ready for the `logsdb_columnar` index mode with
+`elasticsearch.logsdb_columnar` in their manifests (`opt_in` or `default`). To test both index modes explicitly,
+use two configurations setting `logsdb_columnar: false` and `logsdb_columnar: true`:
+
+```yaml
+# data_stream/<data stream name>/_dev/test/system/test-columnar-config.yml
+logsdb_columnar: true
+vars: ~
+```
+
+Before adding the package policy, `elastic-package` requests the selected mode through the Fleet API, and
+restores the previous Boolean choice when tearing down the test (including across `--setup` and `--tear-down`).
+If an upgrade left a saved opt-in that Fleet no longer allows, an explicit `false` test stops
+before clearing it because teardown could not restore it. After ingestion, the runner checks
+the current write index for each eligible logs data stream (`logsdb_columnar` when `true`,
+or `logsdb` / `standard` when `false`); older backing generations may retain other modes. Omit `logsdb_columnar`
+to inherit the installation's current choice without checking or changing it.
+
+Explicit `logsdb_columnar` settings modify the whole package installation, so those tests never run in parallel
+with other tests. They require Kibana 9.7.0 or later; on older versions the test fails before changing the installation.
 
 ### Re-attempting tests that fail during the setup phase
 

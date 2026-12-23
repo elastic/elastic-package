@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -243,14 +244,19 @@ type tester struct {
 
 	kibanaPolicyOverrides map[string]any
 
+	// Either explicit logsdb_columnar value changes the whole package installation,
+	// so tests setting it must run serially.
+	logsdbColumnar *bool
+
 	// Execution order of following handlers is defined in runner.TearDown() method.
-	removeAgentHandler        func(context.Context) error
-	deleteTestPolicyHandler   func(context.Context) error
-	cleanTestScenarioHandler  func(context.Context) error
-	resetAgentPolicyHandler   func(context.Context) error
-	resetAgentLogLevelHandler func(context.Context) error
-	shutdownServiceHandler    func(context.Context) error
-	shutdownAgentHandler      func(context.Context) error
+	removeAgentHandler         func(context.Context) error
+	deleteTestPolicyHandler    func(context.Context) error
+	cleanTestScenarioHandler   func(context.Context) error
+	resetAgentPolicyHandler    func(context.Context) error
+	resetAgentLogLevelHandler  func(context.Context) error
+	shutdownServiceHandler     func(context.Context) error
+	shutdownAgentHandler       func(context.Context) error
+	resetLogsDBColumnarHandler func(context.Context) error
 }
 
 type SystemTesterOptions struct {
@@ -383,6 +389,14 @@ func NewSystemTester(options SystemTesterOptions) (*tester, error) {
 		r.kibanaPolicyOverrides = overrides
 	}
 
+	// The test configuration is loaded again with the service information when the test runs.
+	// It's read here to know whether the test can run in parallel.
+	config, err := newConfig(filepath.Join(r.testFolder.Path, r.configFileName), servicedeployer.ServiceInfo{}, r.serviceVariant)
+	if err != nil {
+		return nil, err
+	}
+	r.logsdbColumnar = config.LogsDBColumnar
+
 	return &r, nil
 }
 
@@ -402,7 +416,7 @@ func (r *tester) String() string {
 // Parallel indicates if this tester can run in parallel or not.
 func (r tester) Parallel() bool {
 	// it is required independent Elastic Agents to run in parallel system tests
-	return r.runIndependentElasticAgent && r.globalTestConfig.Parallel
+	return r.runIndependentElasticAgent && r.globalTestConfig.Parallel && r.logsdbColumnar == nil
 }
 
 // Run runs the system tests defined under the given folder
@@ -682,6 +696,14 @@ func (r *tester) tearDownTest(ctx context.Context, skipDeferCleanup bool) error 
 		r.cleanTestScenarioHandler = nil
 	}
 
+	// Run after deleting the data streams of the test, so none of them is marked for rollover.
+	if r.resetLogsDBColumnarHandler != nil {
+		if err := r.resetLogsDBColumnarHandler(cleanupCtx); err != nil {
+			merr = append(merr, err)
+		}
+		r.resetLogsDBColumnarHandler = nil
+	}
+
 	if len(merr) == 0 {
 		return nil
 	}
@@ -934,6 +956,7 @@ func isSyntheticSourceModeEnabled(ctx context.Context, api *elasticsearch.API, d
 	syntheticsIndexModes := []string{
 		"logs", // Replaced in 8.15.0 with "logsdb", see https://github.com/elastic/elasticsearch/pull/111054
 		"logsdb",
+		"logsdb_columnar", // _source is always rebuilt from doc values
 		"time_series",
 	}
 	if slices.Contains(syntheticsIndexModes, results.Template.Settings.Index.Mode) {
@@ -1174,6 +1197,142 @@ func (r *tester) deleteDataStream(ctx context.Context, dataStream string) error 
 	return nil
 }
 
+// setLogsDBColumnar reasserts the choice even when Fleet already reports the desired
+// state so Fleet can reconcile a writer left behind by a previous failed toggle.
+// When the choice differs from the prior installation setting, it registers a teardown
+// handler and returns a pointer to the prior setting so --setup can persist it for --tear-down.
+func (r *tester) setLogsDBColumnar(ctx context.Context, enabled bool) (*bool, error) {
+	// Only setup owns the switch. Staged teardown restores the choice from service.json.
+	if r.runTearDown || r.runTestsOnly {
+		return nil, nil
+	}
+	pkgName := r.pkgManifest.Name
+	// Older Fleet rejects the request body and omits logsdb_columnar_enabled, which would read
+	// as a prior opt-out. Fail before registering a restore that could only fail again.
+	if !r.kibanaClient.SupportsLogsDBColumnar() {
+		return nil, fmt.Errorf("logsdb_columnar is set in the test configuration, but it requires Kibana 9.7.0 or later")
+	}
+	pkg, err := r.kibanaClient.GetPackage(ctx, pkgName)
+	if err != nil {
+		return nil, fmt.Errorf("could not get package %s: %w", pkgName, err)
+	}
+	if pkg.InstallationInfo == nil {
+		return nil, fmt.Errorf("missing installation info for %s", pkgName)
+	}
+	prior := pkg.InstallationInfo.LogsDBColumnarEnabled
+	if prior && !enabled && !pkg.CanEnableLogsDBColumnar() {
+		return nil, fmt.Errorf("cannot disable logsdb_columnar for %s: Fleet would reject restoring the saved opt-in, check the installed package readiness", pkgName)
+	}
+	var orig *bool
+	if prior != enabled {
+		// Register before calling Fleet: a failed response can still mean the server applied the change.
+		r.registerLogsDBColumnarReset(pkgName, prior)
+		orig = &prior
+	}
+
+	logger.Debugf("Setting logsdb_columnar index mode to %t for package %s...", enabled, pkgName)
+	if err := r.kibanaClient.SetLogsDBColumnar(ctx, pkgName, enabled); err != nil {
+		return nil, fmt.Errorf("could not set logsdb_columnar to %t for package %s: %w", enabled, pkgName, err)
+	}
+	return orig, nil
+}
+
+func (r *tester) registerLogsDBColumnarReset(pkgName string, restoreEnabled bool) {
+	r.resetLogsDBColumnarHandler = func(ctx context.Context) error {
+		logger.Debugf("Restoring logsdb_columnar index mode to %t for package %s...", restoreEnabled, pkgName)
+		return r.kibanaClient.SetLogsDBColumnar(ctx, pkgName, restoreEnabled)
+	}
+}
+
+func (r *tester) hasFixedIndexMode() bool {
+	ds := r.dataStreamManifest
+	return ds != nil && ds.Elasticsearch != nil && ds.Elasticsearch.IndexMode != ""
+}
+
+// logsdbWriterPollInterval is the wait between data stream reads while a lazy rollover is pending.
+var logsdbWriterPollInterval = time.Second
+
+// logsdbWriterSettleTimeout bounds how long a pending lazy rollover is waited for.
+var logsdbWriterSettleTimeout = 30 * time.Second
+
+// A rollover keeps old generations readable; only the settled current writer must match.
+func checkLogsDBColumnarIndexMode(ctx context.Context, api *elasticsearch.API, dataStream string, enabled bool) error {
+	if dataStreamDataType(dataStream) != "logs" {
+		return nil
+	}
+
+	// Fleet can leave a lazy rollover pending (for example after a reinstall); the next write
+	// settles it. Keep reading while it is pending, and report the last state otherwise.
+	deadline := time.Now().Add(logsdbWriterSettleTimeout)
+	for {
+		err := readLogsDBWriter(ctx, api, dataStream, enabled)
+		if !errors.Is(err, errLogsDBWriterPending) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-time.After(logsdbWriterPollInterval):
+		case <-ctx.Done():
+			return err
+		}
+	}
+}
+
+var errLogsDBWriterPending = errors.New("no settled write index")
+
+func readLogsDBWriter(ctx context.Context, api *elasticsearch.API, dataStream string, enabled bool) error {
+	resp, err := api.Indices.GetDataStream(
+		api.Indices.GetDataStream.WithContext(ctx),
+		api.Indices.GetDataStream.WithName(dataStream),
+	)
+	if err != nil {
+		return fmt.Errorf("could not get data stream %s: %w", dataStream, err)
+	}
+	defer resp.Body.Close()
+	if resp.IsError() {
+		return fmt.Errorf("could not get data stream %s: %s", dataStream, resp.String())
+	}
+
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("could not read data stream %s: %w", dataStream, err)
+	}
+	return validateLogsDBWriter(payload, dataStream, enabled)
+}
+
+func validateLogsDBWriter(payload []byte, dataStream string, enabled bool) error {
+	var body struct {
+		DataStreams []struct {
+			Name    string `json:"name"`
+			Pending bool   `json:"rollover_on_write"`
+			Indices []struct {
+				IndexName string `json:"index_name"`
+				IndexMode string `json:"index_mode"`
+			} `json:"indices"`
+		} `json:"data_streams"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return fmt.Errorf("could not decode data stream %s: %w", dataStream, err)
+	}
+	if len(body.DataStreams) != 1 || body.DataStreams[0].Name != dataStream {
+		return fmt.Errorf("expected exactly one matching data stream %s", dataStream)
+	}
+	ds := body.DataStreams[0]
+	if ds.Pending || len(ds.Indices) == 0 {
+		return fmt.Errorf("%w for data stream %s", errLogsDBWriterPending, dataStream)
+	}
+	writer := ds.Indices[len(ds.Indices)-1]
+	if strings.TrimSpace(writer.IndexName) == "" {
+		return fmt.Errorf("missing writer name for data stream %s", dataStream)
+	}
+	if (enabled && writer.IndexMode == "logsdb_columnar") || (!enabled && (writer.IndexMode == "logsdb" || writer.IndexMode == "standard")) {
+		return nil
+	}
+	return testrunner.ErrTestCaseFailed{
+		Reason:  fmt.Sprintf("expected logsdb_columnar=%t on the writer for data stream %s", enabled, dataStream),
+		Details: fmt.Sprintf("%s (index mode %q)", writer.IndexName, writer.IndexMode),
+	}
+}
+
 // discoveredDataStream contains the information retrieved from ES for a single
 // data stream during dynamic_signal_types discovery.
 type discoveredDataStream struct {
@@ -1335,6 +1494,17 @@ func (r *tester) verifyDataStream(ctx context.Context, config *testConfig, servi
 	return nil
 }
 
+func (r *tester) loadScenarioState() (ServiceState, error) {
+	state, err := readServiceStateData(r.serviceStateFilePath)
+	if err != nil {
+		return ServiceState{}, fmt.Errorf("failed to read service setup data: %w", err)
+	}
+	if r.runTearDown && state.OrigLogsDBColumnar != nil {
+		r.registerLogsDBColumnarReset(r.pkgManifest.Name, *state.OrigLogsDBColumnar)
+	}
+	return state, nil
+}
+
 func (r *tester) prepareScenario(ctx context.Context, config *testConfig, stackConfig stack.Config, svcInfo servicedeployer.ServiceInfo) (*scenarioTest, error) {
 	serviceOptions := r.createServiceOptions(config.ServiceVariantName, config.Deployer)
 
@@ -1349,9 +1519,9 @@ func (r *tester) prepareScenario(ctx context.Context, config *testConfig, stackC
 	scenario := scenarioTest{}
 
 	if r.runTearDown || r.runTestsOnly {
-		serviceStateData, err = readServiceStateData(r.serviceStateFilePath)
+		serviceStateData, err = r.loadScenarioState()
 		if err != nil {
-			return nil, fmt.Errorf("failed to read service setup data: %w", err)
+			return nil, err
 		}
 	}
 
@@ -1432,6 +1602,18 @@ func (r *tester) prepareScenario(ctx context.Context, config *testConfig, stackC
 	if err != nil {
 		return nil, fmt.Errorf("could not create package data stream: %w", err)
 	}
+	// Before adding the package policy, so the data streams of the test are created in this mode.
+	// With --no-provision it was already done by --setup.
+	if (config.LogsDBColumnar == nil) != (r.logsdbColumnar == nil) || (config.LogsDBColumnar != nil && *config.LogsDBColumnar != *r.logsdbColumnar) {
+		return nil, fmt.Errorf("logsdb_columnar must be a static test setting")
+	}
+	var origLogsDBColumnar *bool
+	if config.LogsDBColumnar != nil {
+		origLogsDBColumnar, err = r.setLogsDBColumnar(ctx, *config.LogsDBColumnar)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.runTearDown {
 		logger.Debug("Skip adding data stream config to policy")
 	} else {
@@ -1479,6 +1661,7 @@ func (r *tester) prepareScenario(ctx context.Context, config *testConfig, stackC
 		origAgent:               origAgent,
 		agentInfo:               agentInfo,
 		svcInfo:                 svcInfo,
+		origLogsDBColumnar:      origLogsDBColumnar,
 	}); err != nil {
 		return nil, err
 	}
@@ -1569,6 +1752,7 @@ type finalizeScenarioOpts struct {
 	origAgent               *kibana.Agent
 	agentInfo               agentdeployer.AgentInfo
 	svcInfo                 servicedeployer.ServiceInfo
+	origLogsDBColumnar      *bool
 }
 
 // finalizeScenario assigns the policy to the agent, signals the service if needed,
@@ -1620,16 +1804,7 @@ func (r *tester) finalizeScenario(ctx context.Context, scenario *scenarioTest, o
 	}
 
 	if r.runSetup {
-		stateOpts := scenarioStateOpts{
-			origPolicy:    &opts.origPolicy,
-			enrollPolicy:  opts.policyToEnrollOrCurrent,
-			currentPolicy: opts.policyToTest,
-			config:        opts.config,
-			agent:         *opts.origAgent,
-			agentInfo:     opts.agentInfo,
-			svcInfo:       opts.svcInfo,
-		}
-		if err := writeScenarioState(stateOpts, r.serviceStateFilePath); err != nil {
+		if err := writeScenarioState(opts, r.serviceStateFilePath); err != nil {
 			return err
 		}
 	}
@@ -2082,6 +2257,12 @@ func (r *tester) validateTestScenario(ctx context.Context, result *testrunner.Re
 
 	for _, sds := range scenario.dataStreams {
 		logger.Debugf("Validating data stream %s (index template %s)", sds.dataStream, sds.indexTemplateName)
+		if config.LogsDBColumnar != nil && !r.hasFixedIndexMode() {
+			if err := checkLogsDBColumnarIndexMode(ctx, r.esAPI, sds.dataStream, *config.LogsDBColumnar); err != nil {
+				return result.WithError(err)
+			}
+		}
+
 		fieldsValidator, err := fields.CreateValidator(repositoryRoot, r.packageRoot, fieldsDir,
 			fields.WithSchemaURLs(r.schemaURLs),
 			fields.WithSpecVersion(r.pkgManifest.SpecVersion),
