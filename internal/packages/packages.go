@@ -843,6 +843,11 @@ func FilterDatastreamsForPolicyTemplate(datastreams []DataStreamManifest, pt Pol
 	return result
 }
 
+// HasFixedIndexMode reports whether the stream opts out of installation-wide mode changes.
+func (dsm *DataStreamManifest) HasFixedIndexMode() bool {
+	return dsm != nil && dsm.Elasticsearch != nil && dsm.Elasticsearch.IndexMode != ""
+}
+
 // GetPipelineNameOrDefault returns the name of the data stream's pipeline, if one is explicitly defined in the
 // data stream manifest. If not, the default pipeline name is returned.
 func (dsm *DataStreamManifest) GetPipelineNameOrDefault() string {

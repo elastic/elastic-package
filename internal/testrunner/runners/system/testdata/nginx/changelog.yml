@@ -1,0 +1,5 @@
+- version: 1.0.0-beta1
+  changes:
+    - description: Exercise both columnar settings during staged system tests.
+      type: enhancement
+      link: https://github.com/elastic/elastic-package/pull/4349

@@ -1,0 +1,14 @@
+title: Test events
+type: logs
+streams:
+  - input: filestream
+    title: Test events
+    description: Collect test events from a local file.
+    template_path: filestream.yml.hbs
+    vars:
+      - name: paths
+        type: text
+        title: Paths
+        multi: true
+        default:
+          - /tmp/columnar.log

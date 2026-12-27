@@ -58,6 +58,9 @@ type testConfig struct {
 	// test from passing (e.g. select vars with "false"/"true" option values).
 	PolicyAPIFormat string `config:"policy_api_format"`
 
+	// Omit to inherit Fleet's choice. Explicit true and false both change the installation.
+	LogsDBColumnar *bool `config:"logsdb_columnar"`
+
 	Assert struct {
 		// HitCount expected number of hits for a given test
 		HitCount int `config:"hit_count"`

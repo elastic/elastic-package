@@ -10,10 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/elastic/elastic-package/internal/agentdeployer"
 	"github.com/elastic/elastic-package/internal/kibana"
 	"github.com/elastic/elastic-package/internal/logger"
-	"github.com/elastic/elastic-package/internal/servicedeployer"
 	"github.com/elastic/elastic-package/internal/stack"
 )
 
@@ -23,15 +21,16 @@ const (
 )
 
 type ServiceState struct {
-	OrigPolicy       kibana.Policy `json:"orig_policy"`
-	EnrollPolicy     kibana.Policy `json:"enroll_policy"`
-	CurrentPolicy    kibana.Policy `json:"current_policy"`
-	Agent            kibana.Agent  `json:"agent"`
-	ConfigFilePath   string        `json:"config_file_path"`
-	VariantName      string        `json:"variant_name"`
-	ServiceRunID     string        `json:"service_info_run_id"`
-	AgentRunID       string        `json:"agent_info_run_id"`
-	ServiceOutputDir string        `json:"service_output_dir"`
+	OrigPolicy         kibana.Policy `json:"orig_policy"`
+	EnrollPolicy       kibana.Policy `json:"enroll_policy"`
+	CurrentPolicy      kibana.Policy `json:"current_policy"`
+	Agent              kibana.Agent  `json:"agent"`
+	ConfigFilePath     string        `json:"config_file_path"`
+	VariantName        string        `json:"variant_name"`
+	ServiceRunID       string        `json:"service_info_run_id"`
+	AgentRunID         string        `json:"agent_info_run_id"`
+	ServiceOutputDir   string        `json:"service_output_dir"`
+	OrigLogsDBColumnar *bool         `json:"orig_logsdb_columnar,omitempty"`
 }
 
 // stateFolderPath returns the folder where the state data is stored
@@ -53,27 +52,18 @@ func readServiceStateData(path string) (ServiceState, error) {
 	return setupData, nil
 }
 
-type scenarioStateOpts struct {
-	currentPolicy *kibana.Policy
-	enrollPolicy  *kibana.Policy
-	origPolicy    *kibana.Policy
-	config        *testConfig
-	agent         kibana.Agent
-	agentInfo     agentdeployer.AgentInfo
-	svcInfo       servicedeployer.ServiceInfo
-}
-
-func writeScenarioState(opts scenarioStateOpts, target string) error {
+func writeScenarioState(opts finalizeScenarioOpts, target string) error {
 	data := ServiceState{
-		OrigPolicy:       *opts.origPolicy,
-		EnrollPolicy:     *opts.enrollPolicy,
-		CurrentPolicy:    *opts.currentPolicy,
-		Agent:            opts.agent,
-		ConfigFilePath:   opts.config.Path,
-		VariantName:      opts.config.ServiceVariantName,
-		ServiceRunID:     opts.svcInfo.Test.RunID,
-		AgentRunID:       opts.agentInfo.Test.RunID,
-		ServiceOutputDir: opts.svcInfo.OutputDir,
+		OrigPolicy:         opts.origPolicy,
+		EnrollPolicy:       *opts.policyToEnrollOrCurrent,
+		CurrentPolicy:      *opts.policyToTest,
+		Agent:              *opts.origAgent,
+		ConfigFilePath:     opts.config.Path,
+		VariantName:        opts.config.ServiceVariantName,
+		ServiceRunID:       opts.svcInfo.Test.RunID,
+		AgentRunID:         opts.agentInfo.Test.RunID,
+		ServiceOutputDir:   opts.svcInfo.OutputDir,
+		OrigLogsDBColumnar: opts.origLogsDBColumnar,
 	}
 	dataBytes, err := json.Marshal(data)
 	if err != nil {
