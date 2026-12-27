@@ -300,6 +300,9 @@ func (c *Client) SupportsLogsDBColumnar() bool {
 // logsdbColumnarRetryInterval is the wait between attempts after a transient Fleet conflict.
 var logsdbColumnarRetryInterval = 5 * time.Second
 
+// Bound the whole update, including in-flight requests during uncancelled teardown.
+var logsdbColumnarUpdateTimeout = 2 * time.Minute
+
 // SetLogsDBColumnar turns the logsdb_columnar index mode of an installed package on or off.
 // Fleet applies it to the index templates of the package's logs data streams, so data streams
 // created afterwards use it. It requires a Kibana version with logsdb_columnar support.
@@ -312,17 +315,18 @@ func (c *Client) SetLogsDBColumnar(ctx context.Context, name string, enabled boo
 	// Fleet answers 409 while another columnar change, its delayed recovery task or an
 	// installation holds the package. Those clear on their own; a 409 that asks for a
 	// reinstall does not.
-	const maxAttempts = 24
+	ctx, cancel := context.WithTimeout(ctx, logsdbColumnarUpdateTimeout)
+	defer cancel()
 	var (
 		statusCode int
 		respBody   []byte
 	)
-	for attempt := 1; ; attempt++ {
+	for {
 		statusCode, respBody, err = c.put(ctx, path, reqBody)
 		if err != nil {
-			return fmt.Errorf("could not update package: %w", err)
+			return fmt.Errorf("could not set logsdb_columnar to %t for package %s: %w", enabled, name, err)
 		}
-		if statusCode != http.StatusConflict || attempt >= maxAttempts || bytes.Contains(respBody, []byte("Reinstall the package")) {
+		if statusCode != http.StatusConflict || bytes.Contains(respBody, []byte("Reinstall the package")) {
 			break
 		}
 		select {

@@ -1257,44 +1257,68 @@ func TestSetLogsDBColumnarAndTeardownRestore(t *testing.T) {
 	}
 }
 
-func TestSetLogsDBColumnarUnsupportedKibana(t *testing.T) {
-	var requests []string
+func TestLogsDBColumnarRequiresSupportedKibanaBeforeSetup(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		requests = append(requests, req.Method+" "+req.URL.Path)
-		if req.URL.Path == "/api/status" {
-			fmt.Fprint(w, `{"version":{"number":"9.6.0","build_snapshot":false}}`)
-			return
-		}
-		fmt.Fprintf(w, readyNginxPackage, false)
+		assert.Equal(t, "/api/status", req.URL.Path)
+		fmt.Fprint(w, `{"version":{"number":"9.6.0","build_snapshot":false}}`)
 	}))
 	defer server.Close()
-
-	kbClient, err := kibana.NewClient(kibana.Address(server.URL))
+	client, err := kibana.NewClient(kibana.Address(server.URL))
 	require.NoError(t, err)
-	r := tester{kibanaClient: kbClient, pkgManifest: &packages.PackageManifest{Name: "nginx"}}
-
-	orig, err := r.setLogsDBColumnar(t.Context(), true)
+	es, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
+	require.NoError(t, err)
+	root, err := filepath.Abs("testdata/nginx")
+	require.NoError(t, err)
+	r := NewSystemTestRunner(SystemTestRunnerOptions{
+		Profile:     &profile.Profile{ProfilePath: t.TempDir()},
+		PackageRoot: root, KibanaClient: client, API: es.API,
+	})
+	// RunSuite must stop during discovery, before SetupRunner uploads the package.
+	_, err = r.GetTests(t.Context())
 	require.ErrorContains(t, err, "requires Kibana 9.7.0 or later")
-	assert.Nil(t, orig)
-	// Nothing to undo: no toggle was sent and no restore is registered.
-	assert.Nil(t, r.resetLogsDBColumnarHandler)
-	assert.Equal(t, []string{"GET /api/status"}, requests)
+
+	r.globalTestConfig.Skip = &testrunner.SkipConfig{Reason: "pending Fleet support"}
+	tests, err := r.GetTests(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tests, 2)
+}
+
+func TestLogsDBColumnarWriterDeadlineIncludesRequest(t *testing.T) {
+	previous := logsdbWriterSettleTimeout
+	logsdbWriterSettleTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { logsdbWriterSettleTimeout = previous })
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("X-Elastic-Product", "Elasticsearch")
+		select {
+		case <-req.Context().Done():
+		case <-time.After(time.Second):
+			http.Error(w, "request was not canceled", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	es, err := elasticsearch.NewClient(elasticsearch.OptionWithAddress(server.URL))
+	require.NoError(t, err)
+	err = checkLogsDBColumnarIndexMode(t.Context(), es.API, "logs-nginx.access-ep", true)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestCheckLogsDBColumnarIndexModeWaitsForPendingRollover(t *testing.T) {
 	oldInterval, oldTimeout := logsdbWriterPollInterval, logsdbWriterSettleTimeout
-	logsdbWriterPollInterval, logsdbWriterSettleTimeout = time.Millisecond, 50*time.Millisecond
+	logsdbWriterPollInterval = time.Millisecond
 	t.Cleanup(func() { logsdbWriterPollInterval, logsdbWriterSettleTimeout = oldInterval, oldTimeout })
 
 	for _, tc := range []struct {
 		name        string
 		pending     int // responses reporting rollover_on_write before the writer settles
+		timeout     time.Duration
 		expectedErr string
 	}{
-		{name: "settles after lazy rollover", pending: 2},
-		{name: "never settles", pending: 1 << 30, expectedErr: "no settled write index"},
+		{name: "settles after lazy rollover", pending: 2, timeout: 5 * time.Second},
+		{name: "never settles", pending: 1 << 30, timeout: 50 * time.Millisecond, expectedErr: "no settled write index"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			logsdbWriterSettleTimeout = tc.timeout
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set("X-Elastic-Product", "Elasticsearch")
@@ -1435,13 +1459,4 @@ func TestColumnarPreservesUnavailableOptIn(t *testing.T) {
 	_, err = r.setLogsDBColumnar(t.Context(), false)
 	require.ErrorContains(t, err, "restoring the saved opt-in")
 	assert.Nil(t, r.resetLogsDBColumnarHandler)
-}
-
-func TestFixedIndexMode(t *testing.T) {
-	r := tester{}
-	assert.False(t, r.hasFixedIndexMode())
-	r.dataStreamManifest = &packages.DataStreamManifest{Type: "logs"}
-	assert.False(t, r.hasFixedIndexMode())
-	r.dataStreamManifest.Elasticsearch = &packages.Elasticsearch{IndexMode: "time_series"}
-	assert.True(t, r.hasFixedIndexMode())
 }

@@ -1,0 +1,5 @@
+- version: 1.0.0
+  changes:
+    - description: Exercise both explicit LogsDB columnar settings.
+      type: enhancement
+      link: https://github.com/elastic/elastic-package/pull/4349

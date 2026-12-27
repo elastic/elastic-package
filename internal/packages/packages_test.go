@@ -432,3 +432,14 @@ func TestPackageManifest_IsComposableIntegration(t *testing.T) {
 		})
 	}
 }
+
+func TestHasFixedIndexMode(t *testing.T) {
+	var stream *DataStreamManifest
+	assert.False(t, stream.HasFixedIndexMode())
+	stream = &DataStreamManifest{Type: "logs"}
+	assert.False(t, stream.HasFixedIndexMode())
+	stream.Elasticsearch = &Elasticsearch{}
+	assert.False(t, stream.HasFixedIndexMode())
+	stream.Elasticsearch.IndexMode = "time_series"
+	assert.True(t, stream.HasFixedIndexMode())
+}

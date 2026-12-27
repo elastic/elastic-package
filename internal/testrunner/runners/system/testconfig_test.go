@@ -31,6 +31,7 @@ service: nginx
 		assert.Equal(t, "log", cfg.Input)
 		assert.Equal(t, "nginx", cfg.Service)
 		assert.Empty(t, cfg.Vars)
+		assert.Nil(t, cfg.LogsDBColumnar)
 	})
 
 	t.Run("vars with data_stream.dataset are detected", func(t *testing.T) {
@@ -107,31 +108,14 @@ data_stream:
 		assert.Equal(t, "my.dataset", ds)
 	})
 
-	t.Run("logsdb_columnar is read", func(t *testing.T) {
-		dir := t.TempDir()
-		configPath := filepath.Join(dir, "test-columnar-config.yml")
-		err := os.WriteFile(configPath, []byte(`
-input: log
-logsdb_columnar: true
-`), 0644)
-		require.NoError(t, err)
-
-		cfg, err := newConfig(configPath, servicedeployer.ServiceInfo{}, "")
-		require.NoError(t, err)
-		require.NotNil(t, cfg)
-		require.NotNil(t, cfg.LogsDBColumnar)
-		assert.True(t, *cfg.LogsDBColumnar)
-
-		require.NoError(t, os.WriteFile(configPath, []byte("input: log\nlogsdb_columnar: false\n"), 0644))
-		cfg, err = newConfig(configPath, servicedeployer.ServiceInfo{}, "")
-		require.NoError(t, err)
-		require.NotNil(t, cfg.LogsDBColumnar)
-		assert.False(t, *cfg.LogsDBColumnar)
-
-		require.NoError(t, os.WriteFile(configPath, []byte("input: log\n"), 0644))
-		cfg, err = newConfig(configPath, servicedeployer.ServiceInfo{}, "")
-		require.NoError(t, err)
-		assert.Nil(t, cfg.LogsDBColumnar)
+	t.Run("columnar system test configurations", func(t *testing.T) {
+		dir := filepath.Join("..", "..", "..", "..", "test", "packages", "parallel", "logsdb_columnar", "data_stream", "events", "_dev", "test", "system")
+		for name, enabled := range map[string]bool{"test-true-config.yml": true, "test-false-config.yml": false} {
+			cfg, err := newConfig(filepath.Join(dir, name), servicedeployer.ServiceInfo{}, "")
+			require.NoError(t, err)
+			require.NotNil(t, cfg.LogsDBColumnar)
+			assert.Equal(t, enabled, *cfg.LogsDBColumnar, name)
+		}
 	})
 
 	t.Run("missing config file returns error", func(t *testing.T) {

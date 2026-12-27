@@ -1019,8 +1019,13 @@ the current write index for each eligible logs data stream (`logsdb_columnar` wh
 or `logsdb` / `standard` when `false`); older backing generations may retain other modes. Omit `logsdb_columnar`
 to inherit the installation's current choice without checking or changing it.
 
-Explicit `logsdb_columnar` settings modify the whole package installation, so those tests never run in parallel
-with other tests. They require Kibana 9.7.0 or later; on older versions the test fails before changing the installation.
+Both explicit values require Kibana 9.7.0 or later. The runner checks the version before installing the
+package. Use an isolated stack with write access to Integrations and Agent Policies across all spaces.
+Even `false` can change the mode for other policies, so the runner serializes tests with either explicit value.
+
+For both LogsDB modes, field validation uses the search hit’s `fields` instead of relying on the original
+JSON shape of `_source`. For example, a single value can appear as an array in `fields`. The runner uses
+the same synthetic source handling for both modes and checks the writer’s index mode separately.
 
 ### Re-attempting tests that fail during the setup phase
 

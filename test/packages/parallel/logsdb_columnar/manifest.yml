@@ -1,0 +1,27 @@
+format_version: 3.4.0
+name: logsdb_columnar
+title: LogsDB columnar system tests
+version: 1.0.0
+type: integration
+description: Verify the write index mode after ingesting logs with each explicit Fleet setting.
+conditions:
+  kibana:
+    version: "^9.7.0"
+  elastic:
+    subscription: basic
+# Enable with the first package-spec release containing elastic/package-spec#1325.
+# elasticsearch:
+#   logsdb_columnar: opt_in
+policy_templates:
+  - name: logs
+    title: Test logs
+    description: Collect logs from the test agent.
+    inputs:
+      - type: filestream
+        title: Test logs
+        description: Read the test log file.
+source:
+  license: Elastic-2.0
+owner:
+  github: elastic/ecosystem
+  type: elastic

@@ -1,0 +1,11 @@
+skip:
+  reason: Waiting for columnar mode support in the Fleet 9.7 snapshot.
+  link: https://github.com/elastic/kibana/pull/292285
+input: filestream
+logsdb_columnar: true
+agent:
+  pre_start_script:
+    language: sh
+    contents: |
+      # Exceed the default 1024-byte filestream fingerprint length.
+      printf 'columnar mode true %01024d\n' 1 > /tmp/columnar.log

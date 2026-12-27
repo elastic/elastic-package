@@ -244,8 +244,6 @@ type tester struct {
 
 	kibanaPolicyOverrides map[string]any
 
-	// Either explicit logsdb_columnar value changes the whole package installation,
-	// so tests setting it must run serially.
 	logsdbColumnar *bool
 
 	// Execution order of following handlers is defined in runner.TearDown() method.
@@ -395,6 +393,12 @@ func NewSystemTester(options SystemTesterOptions) (*tester, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Discovery precedes SetupRunner, which force-installs the package. Leave teardown
+	// available even if the stack version has changed since setup.
+	skipped := !r.runSetup && !r.runTestsOnly && testrunner.AnySkipConfig(config.Skip, r.globalTestConfig.Skip) != nil
+	if config.LogsDBColumnar != nil && !r.runTearDown && !skipped && !r.kibanaClient.SupportsLogsDBColumnar() {
+		return nil, fmt.Errorf("logsdb_columnar is set in the test configuration, but it requires Kibana 9.7.0 or later")
+	}
 	r.logsdbColumnar = config.LogsDBColumnar
 
 	return &r, nil
@@ -415,7 +419,8 @@ func (r *tester) String() string {
 
 // Parallel indicates if this tester can run in parallel or not.
 func (r tester) Parallel() bool {
-	// it is required independent Elastic Agents to run in parallel system tests
+	// Even explicit false can disable columnar mode for every policy using the
+	// installation. Independent agents only isolate tests that inherit the choice.
 	return r.runIndependentElasticAgent && r.globalTestConfig.Parallel && r.logsdbColumnar == nil
 }
 
@@ -956,7 +961,7 @@ func isSyntheticSourceModeEnabled(ctx context.Context, api *elasticsearch.API, d
 	syntheticsIndexModes := []string{
 		"logs", // Replaced in 8.15.0 with "logsdb", see https://github.com/elastic/elasticsearch/pull/111054
 		"logsdb",
-		"logsdb_columnar", // _source is always rebuilt from doc values
+		"logsdb_columnar", // Validate search hits using fields, as for LogsDB.
 		"time_series",
 	}
 	if slices.Contains(syntheticsIndexModes, results.Template.Settings.Index.Mode) {
@@ -1207,11 +1212,6 @@ func (r *tester) setLogsDBColumnar(ctx context.Context, enabled bool) (*bool, er
 		return nil, nil
 	}
 	pkgName := r.pkgManifest.Name
-	// Older Fleet rejects the request body and omits logsdb_columnar_enabled, which would read
-	// as a prior opt-out. Fail before registering a restore that could only fail again.
-	if !r.kibanaClient.SupportsLogsDBColumnar() {
-		return nil, fmt.Errorf("logsdb_columnar is set in the test configuration, but it requires Kibana 9.7.0 or later")
-	}
 	pkg, err := r.kibanaClient.GetPackage(ctx, pkgName)
 	if err != nil {
 		return nil, fmt.Errorf("could not get package %s: %w", pkgName, err)
@@ -1232,7 +1232,7 @@ func (r *tester) setLogsDBColumnar(ctx context.Context, enabled bool) (*bool, er
 
 	logger.Debugf("Setting logsdb_columnar index mode to %t for package %s...", enabled, pkgName)
 	if err := r.kibanaClient.SetLogsDBColumnar(ctx, pkgName, enabled); err != nil {
-		return nil, fmt.Errorf("could not set logsdb_columnar to %t for package %s: %w", enabled, pkgName, err)
+		return nil, fmt.Errorf("configuring columnar mode before policy creation: %w", err)
 	}
 	return orig, nil
 }
@@ -1242,11 +1242,6 @@ func (r *tester) registerLogsDBColumnarReset(pkgName string, restoreEnabled bool
 		logger.Debugf("Restoring logsdb_columnar index mode to %t for package %s...", restoreEnabled, pkgName)
 		return r.kibanaClient.SetLogsDBColumnar(ctx, pkgName, restoreEnabled)
 	}
-}
-
-func (r *tester) hasFixedIndexMode() bool {
-	ds := r.dataStreamManifest
-	return ds != nil && ds.Elasticsearch != nil && ds.Elasticsearch.IndexMode != ""
 }
 
 // logsdbWriterPollInterval is the wait between data stream reads while a lazy rollover is pending.
@@ -1263,18 +1258,22 @@ func checkLogsDBColumnarIndexMode(ctx context.Context, api *elasticsearch.API, d
 
 	// Fleet can leave a lazy rollover pending (for example after a reinstall); the next write
 	// settles it. Keep reading while it is pending, and report the last state otherwise.
-	deadline := time.Now().Add(logsdbWriterSettleTimeout)
-	for {
+	ctx, cancel := context.WithTimeout(ctx, logsdbWriterSettleTimeout)
+	defer cancel()
+	for ctx.Err() == nil {
 		err := readLogsDBWriter(ctx, api, dataStream, enabled)
-		if !errors.Is(err, errLogsDBWriterPending) || time.Now().After(deadline) {
+		if ctx.Err() != nil {
+			break
+		}
+		if !errors.Is(err, errLogsDBWriterPending) {
 			return err
 		}
 		select {
 		case <-time.After(logsdbWriterPollInterval):
 		case <-ctx.Done():
-			return err
 		}
 	}
+	return fmt.Errorf("no settled write index for data stream %s: %w", dataStream, ctx.Err())
 }
 
 var errLogsDBWriterPending = errors.New("no settled write index")
@@ -2257,7 +2256,7 @@ func (r *tester) validateTestScenario(ctx context.Context, result *testrunner.Re
 
 	for _, sds := range scenario.dataStreams {
 		logger.Debugf("Validating data stream %s (index template %s)", sds.dataStream, sds.indexTemplateName)
-		if config.LogsDBColumnar != nil && !r.hasFixedIndexMode() {
+		if config.LogsDBColumnar != nil && !r.dataStreamManifest.HasFixedIndexMode() {
 			if err := checkLogsDBColumnarIndexMode(ctx, r.esAPI, sds.dataStream, *config.LogsDBColumnar); err != nil {
 				return result.WithError(err)
 			}

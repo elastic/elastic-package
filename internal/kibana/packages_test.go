@@ -5,6 +5,7 @@
 package kibana
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -237,4 +238,23 @@ func TestSetLogsDBColumnarConflicts(t *testing.T) {
 			assert.Equal(t, c.expectedAttempts, attempts)
 		})
 	}
+}
+
+func TestSetLogsDBColumnarDeadlineIncludesRequest(t *testing.T) {
+	previous := logsdbColumnarUpdateTimeout
+	logsdbColumnarUpdateTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { logsdbColumnarUpdateTimeout = previous })
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(time.Second):
+			http.Error(w, "request was not canceled", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	client := newTestClient(t, server.URL)
+	err := client.SetLogsDBColumnar(context.WithoutCancel(t.Context()), "nginx", false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
